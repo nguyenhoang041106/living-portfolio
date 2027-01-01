@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DSP lab</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #eceff3;
+  --surface: #ffffff;
+  --ink: #16202b;
+  --muted: #586574;
+  --rule: #d3d9e0;
+  --grid: #e6eaef;
+  --input: #257de0;
+  --output: #f47230;
+  --error: #b3261e;
+  /* one-hue ramp for the spectrogram: quiet to loud */
+  --ramp-0: #ffffff;
+  --ramp-1: #cce3fd;
+  --ramp-2: #6aabf1;
+  --ramp-3: #257de0;
+  --ramp-4: #0e3d7e;
+  --ramp-5: #06152e;
+  --math: "STIX Two Math", "Cambria Math", "STIXGeneral", Cambria, Georgia, serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0f1215;
+    --surface: #191919;
+    --ink: #efefef;
+    --muted: #a3acb6;
+    --rule: #333a42;
+    --grid: #272c32;
+    --input: #338ced;
+    --output: #e76624;
+    --error: #ff8a80;
+    --ramp-0: #191919;
+    --ramp-1: #0e3d7e;
+    --ramp-2: #1b64be;
+    --ramp-3: #338ced;
+    --ramp-4: #9dc8f7;
+    --ramp-5: #f2f8ff;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  padding: 0 clamp(12px, 3vw, 32px) 48px;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 16px; margin: 0; }
+h3 { font-size: 13px; font-weight: 600; margin: 10px 0 4px; color: var(--muted); }
+p { margin: 0; }
+button, select, input {
+  font: inherit;
+  color: var(--ink);
+}
+button, select, input[type="number"] {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 5px 10px;
+  min-height: 32px;
+}
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ink); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 2px solid var(--input); outline-offset: 2px; }
+
+.top { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; padding: 16px 0 6px; }
+.preset { display: flex; gap: 8px; align-items: center; }
+.lesson { color: var(--muted); max-width: 76ch; min-height: 2.9em; }
+
+/* the block diagram */
+.chain { display: grid; grid-template-columns: 1fr 34px 1.25fr 34px 1fr; margin-top: 10px; }
+.block {
+  background: var(--surface);
+  border: 1.5px solid var(--ink);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.sym { font-family: var(--math); font-size: 21px; line-height: 1.1; }
+.summary { color: var(--muted); flex: 1; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.key-in { border-bottom: 3px solid var(--input); }
+.key-out { border-bottom: 3px solid var(--output); }
+.quiet { color: var(--muted); }
+#mini { width: 100%; height: 42px; }
+.wire { align-self: center; height: 1.5px; background: var(--ink); position: relative; }
+.wire::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: -4px;
+  border-left: 9px solid var(--ink);
+  border-block: 4.75px solid transparent;
+}
+
+.transport { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 10px 0; }
+.volume { display: flex; gap: 8px; align-items: center; }
+
+.bench { display: grid; grid-template-columns: minmax(270px, 330px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.controls > details, .plots > section {
+  background: var(--surface);
+  border-top: 2px solid var(--ink);
+  padding: 12px 14px 16px;
+  margin-bottom: 16px;
+}
+.controls summary { font-weight: 600; font-size: 16px; cursor: pointer; }
+.controls label:not(.check) { display: flex; flex-direction: column; gap: 3px; margin-top: 10px; color: var(--muted); }
+.controls label.check { margin-top: 10px; }
+.check { display: flex; gap: 7px; align-items: center; }
+.row { display: flex; gap: 10px; align-items: flex-end; }
+.row > * { flex: 1; min-width: 0; }
+.row input, .row select, .controls select, .controls input[type="number"] { width: 100%; }
+.tabs { display: flex; margin: 10px 0 4px; }
+.tabs button { flex: 1; border-radius: 0; margin-left: -1px; }
+.tabs button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.parts { list-style: none; margin: 8px 0; padding: 0; }
+.parts li { border-bottom: 1px solid var(--rule); padding: 0 0 10px; margin-bottom: 4px; }
+.parts .remove { margin-top: 8px; }
+.hint, .note { color: var(--muted); }
+.note, .summary { overflow-wrap: anywhere; }
+.note:not(:empty) { margin-top: 8px; }
+.error:not(:empty) { color: var(--error); margin-top: 10px; font-weight: 600; }
+#level { width: 100%; margin-top: 8px; }
+input[type="file"] { max-width: 100%; }
+
+.head { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-bottom: 6px; }
+.tools { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-left: auto; color: var(--muted); }
+.tools label { display: flex; gap: 6px; align-items: center; }
+.legend { display: flex; gap: 14px; list-style: none; margin: 0; padding: 0; color: var(--muted); }
+.legend li::before { content: ""; display: inline-block; width: 16px; height: 3px; margin-right: 6px; vertical-align: middle; }
+.legend .in::before { background: var(--input); }
+.legend .out::before { background: var(--output); }
+.legend .rounded::before { background: var(--ink); }
+
+.chart { position: relative; height: 230px; }
+.gram { position: relative; height: 170px; }
+.chart canvas, .gram canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; }
+.readout {
+  position: absolute;
+  top: 4px;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 4px 8px;
+  white-space: nowrap;
+  z-index: 2;
+}
+.readout strong { font-weight: 600; margin-right: 6px; }
+.readout i { display: inline-block; width: 12px; height: 3px; margin-right: 5px; vertical-align: middle; }
+.ramp { display: inline-flex; gap: 6px; align-items: center; }
+.ramp b {
+  width: 90px;
+  height: 10px;
+  background: linear-gradient(90deg, var(--ramp-0), var(--ramp-1), var(--ramp-2), var(--ramp-3), var(--ramp-4), var(--ramp-5));
+  border: 1px solid var(--rule);
+}
+.table { margin-top: 10px; }
+.table summary { cursor: pointer; }
+table { border-collapse: collapse; width: 100%; max-width: 560px; margin-top: 6px; }
+th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--rule); }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; color: var(--muted); }
+.response { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 14px; align-items: start; }
+.response figure { margin: 0; }
+#polezero { height: 230px; }
+figcaption { color: var(--muted); text-align: center; }
+pre {
+  overflow: auto;
+  max-height: 320px;
+  background: var(--page);
+  padding: 10px;
+  font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre;
+}
+
+@media (max-width: 1100px) {
+  .response { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 820px) {
+  .bench { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .chain { grid-template-columns: minmax(0, 1fr); }
+  .wire { width: 1.5px; height: 18px; justify-self: center; }
+  .wire::after { right: auto; left: -4px; top: auto; bottom: -1px; border: 4.75px solid transparent; border-bottom: 0; border-top: 9px solid var(--ink); }
+  .tools { margin-left: 0; }
+  .chart { height: 210px; }
+  button, select, input[type="number"] { min-height: 40px; }
+  /* 16px stops phone browsers zooming the page when a field is focused */
+  input[type="number"], select { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; }
+}
+</style>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 8c2-8 4-8 6 0s4 8 8 0' fill='none' stroke='%23257de0' stroke-width='2'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="top">
+    <h1>DSP lab</h1>
+    <label class="preset">Example
+      <select id="preset"></select>
+    </label>
+  </header>
+  <p id="lesson" class="lesson"></p>
+
+  <section class="chain" aria-label="Signal chain">
+    <div class="block">
+      <p class="sym"><i>x</i>[<i>n</i>]</p>
+      <p id="inputSummary" class="summary" aria-live="polite"></p>
+      <div class="actions">
+        <button id="playIn" class="key-in">Play input</button>
+        <button id="saveIn" class="quiet">Save WAV</button>
+      </div>
+    </div>
+    <div class="wire" aria-hidden="true"></div>
+    <div class="block filter-block">
+      <p class="sym"><i>H</i>(<i>z</i>)</p>
+      <canvas id="mini" role="img" aria-label="Shape of the filter's magnitude response"></canvas>
+      <p id="filterSummary" class="summary" aria-live="polite"></p>
+    </div>
+    <div class="wire" aria-hidden="true"></div>
+    <div class="block">
+      <p class="sym"><i>y</i>[<i>n</i>]</p>
+      <p id="outputSummary" class="summary" aria-live="polite"></p>
+      <div class="actions">
+        <button id="playOut" class="key-out">Play filtered</button>
+        <button id="saveOut" class="quiet">Save WAV</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="transport">
+    <button id="stop" disabled>Stop</button>
+    <label class="check"><input type="checkbox" id="loop"> Loop</label>
+    <label class="volume">Volume <input type="range" id="volume" min="0" max="100" value="40"></label>
+    <span id="playNote" class="note" role="status"></span>
+  </div>
+
+  <main class="bench">
+    <aside class="controls">
+      <details id="sourcePanel" open>
+        <summary>Signal</summary>
+        <div class="tabs" role="group" aria-label="Where the signal comes from">
+          <button data-tab="make" aria-pressed="true">Make</button>
+          <button data-tab="record" aria-pressed="false">Record</button>
+          <button data-tab="file" aria-pressed="false">Open file</button>
+        </div>
+
+        <div data-panel="make">
+          <ol id="parts" class="parts"></ol>
+          <button id="addPart">Add a part</button>
+          <div class="row">
+            <label>Sample rate
+              <select id="fs">
+                <option value="8000" selected>8 000 Hz</option>
+                <option value="16000">16 000 Hz</option>
+                <option value="44100">44 100 Hz</option>
+                <option value="48000">48 000 Hz</option>
+              </select>
+            </label>
+            <label>Length (s)
+              <input type="number" id="duration" min="0.05" max="10" step="0.5" value="2">
+            </label>
+          </div>
+        </div>
+
+        <div data-panel="record" hidden>
+          <p class="hint">Records up to 20 seconds from the microphone. The audio stays in this page.</p>
+          <button id="record">Start recording</button>
+          <meter id="level" min="0" max="1" value="0" aria-label="Input level"></meter>
+          <p id="recordNote" class="note" role="status"></p>
+        </div>
+
+        <div data-panel="file" hidden>
+          <label>Audio file (WAV, or a format your browser can play)
+            <input type="file" id="file" accept="audio/*,.wav">
+          </label>
+          <p id="fileNote" class="note" role="status"></p>
+        </div>
+      </details>
+
+      <details id="filterPanel" open>
+        <summary>Filter</summary>
+        <form id="filterForm" autocomplete="off" novalidate>
+          <label>Design method
+            <select name="method">
+              <option value="iir">IIR (analog prototype + bilinear)</option>
+              <option value="firwin">FIR, window method</option>
+              <option value="remez">FIR, Parks-McClellan</option>
+              <option value="none">No filter</option>
+            </select>
+          </label>
+          <div data-show="method:iir,firwin,remez">
+            <label>Shape
+              <select name="type">
+                <option value="lowpass">Lowpass</option>
+                <option value="highpass">Highpass</option>
+                <option value="bandpass">Bandpass</option>
+                <option value="bandstop">Bandstop</option>
+              </select>
+            </label>
+            <div class="row">
+              <label><span><span data-label="f1">Cutoff</span> (Hz)</span><input type="number" name="f1" min="1" step="10"></label>
+              <label data-show="type:bandpass,bandstop">Upper cutoff (Hz)<input type="number" name="f2" min="1" step="10"></label>
+            </div>
+          </div>
+
+          <div data-show="method:iir">
+            <label>Family
+              <select name="family">
+                <option value="butter">Butterworth</option>
+                <option value="cheby1">Chebyshev I</option>
+                <option value="cheby2">Chebyshev II</option>
+                <option value="ellip">Elliptic</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" name="auto"> Choose the order from a specification</label>
+            <div data-show="auto:false">
+              <label>Order<input type="number" name="order" min="1" max="24" step="1"></label>
+            </div>
+            <div class="row" data-show="auto:true">
+              <label>Stop edge (Hz)<input type="number" name="stop1" min="1" step="10"></label>
+              <label data-show="type:bandpass,bandstop">Upper stop edge (Hz)<input type="number" name="stop2" min="1" step="10"></label>
+            </div>
+            <div class="row">
+              <label data-ripple="rp">Pass ripple (dB)<input type="number" name="rp" min="0.01" step="0.1"></label>
+              <label data-ripple="rs">Stop attenuation (dB)<input type="number" name="rs" min="1" step="5"></label>
+            </div>
+          </div>
+
+          <div data-show="method:firwin">
+            <label class="check"><input type="checkbox" name="auto"> Choose the length from a specification (Kaiser)</label>
+            <div data-show="auto:false">
+              <div class="row">
+                <label>Taps<input type="number" name="numtaps" min="3" max="1001" step="2"></label>
+                <label>Window
+                  <select name="window">
+                    <option value="boxcar">Rectangular</option>
+                    <option value="hann">Hann</option>
+                    <option value="hamming">Hamming</option>
+                    <option value="blackman">Blackman</option>
+                    <option value="blackmanharris">Blackman-Harris</option>
+                    <option value="kaiser">Kaiser</option>
+                  </select>
+                </label>
+              </div>
+              <label data-show="window:kaiser">Kaiser beta<input type="number" name="beta" min="0" max="20" step="0.5"></label>
+            </div>
+            <div class="row" data-show="auto:true">
+              <label>Transition width (Hz)<input type="number" name="width" min="1" step="10"></label>
+              <label>Stop attenuation (dB)<input type="number" name="rs" min="8" step="5"></label>
+            </div>
+          </div>
+
+          <div data-show="method:remez">
+            <div class="row">
+              <label>Taps<input type="number" name="numtaps" min="3" max="501" step="2"></label>
+              <label>Transition width (Hz)<input type="number" name="width" min="1" step="10"></label>
+            </div>
+            <label>Stop-band weight<input type="number" name="stopWeight" min="0.001" step="1"></label>
+          </div>
+
+          <div data-show="method:iir,firwin,remez">
+            <label class="check"><input type="checkbox" name="removeDelay"> Remove the filter's delay</label>
+          </div>
+        </form>
+        <p id="filterError" class="error" role="alert"></p>
+        <p id="filterNotes" class="note" role="status"></p>
+      </details>
+    </aside>
+
+    <div class="plots">
+      <section>
+        <div class="head">
+          <h2>Waveform</h2>
+          <ul class="legend"><li class="in">Input</li><li class="out">Filtered</li></ul>
+          <div class="tools">
+            <label>Show
+              <select id="span">
+                <option value="0.005">5 ms</option>
+                <option value="0.02" selected>20 ms</option>
+                <option value="0.1">100 ms</option>
+                <option value="1">1 s</option>
+                <option value="0">Everything</option>
+              </select>
+            </label>
+            <label>Position <input type="range" id="position" min="0" max="1000" value="100"></label>
+          </div>
+        </div>
+        <div id="wave" class="chart"></div>
+      </section>
+
+      <section>
+        <div class="head">
+          <h2>Spectrum</h2>
+          <ul class="legend"><li class="in">Input</li><li class="out">Filtered</li></ul>
+          <div class="tools">
+            <label>Window
+              <select id="specWindow">
+                <option value="boxcar">Rectangular</option>
+                <option value="hann" selected>Hann</option>
+                <option value="blackmanharris">Blackman-Harris</option>
+                <option value="flattop">Flat top</option>
+              </select>
+            </label>
+            <label>Block
+              <select id="specSize">
+                <option value="256">256</option>
+                <option value="1024">1 024</option>
+                <option value="4096" selected>4 096</option>
+                <option value="16384">16 384</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="logFreq"> Log frequency</label>
+          </div>
+        </div>
+        <div id="spectrum" class="chart"></div>
+        <details class="table">
+          <summary>Strongest tones, before and after</summary>
+          <table id="peaks">
+            <thead><tr><th scope="col">Frequency (Hz)</th><th scope="col">Input (dB)</th><th scope="col">Filtered (dB)</th><th scope="col">Change (dB)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </details>
+      </section>
+
+      <section>
+        <div class="head">
+          <h2>Spectrogram</h2>
+          <div class="tools">
+            <label>Frame
+              <select id="frame">
+                <option value="128">128</option>
+                <option value="256" selected>256</option>
+                <option value="512">512</option>
+                <option value="1024">1 024</option>
+                <option value="2048">2 048</option>
+              </select>
+            </label>
+            <span class="ramp" aria-hidden="true">−90 dB <b></b> 0 dB</span>
+          </div>
+        </div>
+        <h3>Input</h3>
+        <div id="gramIn" class="gram"></div>
+        <h3>Filtered</h3>
+        <div id="gramOut" class="gram"></div>
+      </section>
+
+      <section id="responseSection">
+        <div class="head">
+          <h2>Filter response</h2>
+          <ul class="legend" id="roundedLegend" hidden><li class="out">Full precision</li><li class="rounded">Rounded</li></ul>
+          <div class="tools">
+            <label>Coefficients
+              <select id="precision">
+                <option value="">Full precision</option>
+                <option value="float32">float32</option>
+                <option value="24">24-bit fixed</option>
+                <option value="16">16-bit fixed</option>
+                <option value="12">12-bit fixed</option>
+                <option value="8">8-bit fixed</option>
+              </select>
+            </label>
+            <label class="check" id="directRow"><input type="checkbox" id="direct"> As one polynomial</label>
+            <label>Show
+              <select id="view">
+                <option value="magnitude">Gain (dB)</option>
+                <option value="phase">Phase (degrees)</option>
+                <option value="delay">Group delay (samples)</option>
+                <option value="impulse">Impulse response</option>
+                <option value="step">Step response</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <p class="note" id="precisionNote" role="status" hidden></p>
+        <p id="measured" class="note"></p>
+        <div class="response">
+          <div id="response" class="chart"></div>
+          <figure>
+            <div id="polezero" class="chart"></div>
+            <figcaption>Poles <span aria-hidden="true">×</span> and zeros <span aria-hidden="true">○</span> in the z-plane</figcaption>
+          </figure>
+        </div>
+        <details class="table">
+          <summary>Coefficients</summary>
+          <div class="actions">
+            <label>Format
+              <select id="exportFormat">
+                <option value="c">C (for a microcontroller)</option>
+                <option value="python">Python</option>
+                <option value="json">JSON</option>
+              </select>
+            </label>
+            <button id="copy">Copy</button>
+            <span id="copyNote" class="note" role="status"></span>
+          </div>
+          <pre id="coefficients" tabindex="0"></pre>
+        </details>
+      </section>
+    </div>
+  </main>
+
+  <noscript><p class="error">This page needs JavaScript.</p></noscript>
+<script type="module">
+var Pt=t=>t>0&&(t&t-1)===0;function dt(t){let e=1;for(;e<t;)e*=2;return e}var me=new Map;function to(t){let e=me.get(t);if(!e){let n=new Float64Array(t>>1),o=new Float64Array(t>>1);for(let r=0;r<t>>1;r++)n[r]=Math.cos(-2*Math.PI*r/t),o[r]=Math.sin(-2*Math.PI*r/t);e={cos:n,sin:o},me.set(t,e)}return e}function _(t,e){let n=t.length;if(!Pt(n))throw new Error(`radix2 needs a power-of-two length, got ${n}`);for(let s=1,a=0;s<n;s++){let i=n>>1;for(;a&i;i>>=1)a^=i;if(a^=i,s<a){let l=t[s];t[s]=t[a],t[a]=l,l=e[s],e[s]=e[a],e[a]=l}}let{cos:o,sin:r}=to(n);for(let s=2;s<=n;s*=2){let a=s>>1,i=n/s;for(let l=0;l<n;l+=s)for(let d=0;d<a;d++){let f=l+d,c=f+a,h=o[d*i],u=r[d*i],g=t[c]*h-e[c]*u,p=t[c]*u+e[c]*h;t[c]=t[f]-g,e[c]=e[f]-p,t[f]+=g,e[f]+=p}}}function eo(t,e){let n=t.length,o=dt(2*n-1),r=new Float64Array(n),s=new Float64Array(n);for(let h=0;h<n;h++){let u=-Math.PI*(h*h%(2*n))/n;r[h]=Math.cos(u),s[h]=Math.sin(u)}let a=new Float64Array(o),i=new Float64Array(o),l=new Float64Array(o),d=new Float64Array(o);for(let h=0;h<n;h++)a[h]=t[h]*r[h]-e[h]*s[h],i[h]=t[h]*s[h]+e[h]*r[h],l[h]=r[h],d[h]=-s[h],h&&(l[o-h]=l[h],d[o-h]=d[h]);_(a,i),_(l,d);for(let h=0;h<o;h++){let u=a[h]*l[h]-i[h]*d[h],g=a[h]*d[h]+i[h]*l[h];a[h]=u,i[h]=-g}_(a,i);let f=new Float64Array(n),c=new Float64Array(n);for(let h=0;h<n;h++){let u=a[h]/o,g=-i[h]/o;f[h]=u*r[h]-g*s[h],c[h]=u*s[h]+g*r[h]}return{re:f,im:c}}function $t(t,e){let n=t.length;if(e&&e.length!==n)throw new Error("fft: real and imaginary parts differ in length");let o=Float64Array.from(t),r=e?Float64Array.from(e):new Float64Array(n);return n<=1?{re:o,im:r}:Pt(n)?(_(o,r),{re:o,im:r}):eo(o,r)}function Ht(t,e){let n=t.length,o=new Float64Array(n);if(e)for(let s=0;s<n;s++)o[s]=-e[s];let r=$t(t,o);for(let s=0;s<n;s++)r.re[s]/=n,r.im[s]=-r.im[s]/n;return r}var K=2*Math.PI;var ge={square:t=>t<.5?1:-1,sawtooth:t=>2*((t+.5)%1)-1,triangle:t=>t<.25?4*t:t<.75?2-4*t:4*t-4},ye={square:t=>t%2?4/(Math.PI*t):0,sawtooth:t=>(t%2?2:-2)/(Math.PI*t),triangle:t=>t%2?(t%4===1?8:-8)/(Math.PI*t)**2:0};function no(t,{freq:e,amp:n=1,fs:o,length:r,phase:s=0,aliased:a=!1}){let i=new Float64Array(r);if(t==="sine"){for(let c=0;c<r;c++)i[c]=n*Math.sin(K*e*c/o+s);return i}if(!ge[t])throw new Error(`Unknown wave type: ${t}`);if(a){for(let c=0;c<r;c++){let h=e*c/o+s/K;i[c]=n*ge[t](((h+1e-9)%1+1)%1)}return i}if(e===0)return i;let l=Math.ceil(o/2/Math.abs(e))-1;if(l<=oo&&l*r<=ro){for(let c=1;c<=l;c++){let h=n*ye[t](c);if(h!==0)for(let u=0;u<r;u++)i[u]+=h*Math.sin(c*(K*e*u/o+s))}return i}let d=ao(t,Math.min(l,so)),f=d.length-1;for(let c=0;c<r;c++){let h=e*c/o+s/K,u=(h-Math.floor(h))*f,g=Math.min(f-1,Math.floor(u));i[c]=n*(d[g]+(u-g)*(d[g+1]-d[g]))}return i}var oo=256,ro=5e6,so=16384;function ao(t,e){let o=new Float64Array(262144);for(let a=1;a<=e;a++)o[a]=-ye[t](a)*(262144/2),o[262144-a]=-o[a];let{re:r}=Ht(new Float64Array(262144),o),s=new Float64Array(262145);return s.set(r),s[262144]=r[0],s}function io({f0:t,f1:e,amp:n=1,fs:o,length:r,method:s="linear"}){let a=r/o,i=new Float64Array(r),l=s==="logarithmic"&&t>0&&e>0&&t!==e;for(let d=0;d<r;d++){let f=d/o,c=l?t*a/Math.log(e/t)*((e/t)**(f/a)-1):t*f+(e-t)*f*f/(2*a);i[d]=n*Math.sin(K*c)}return i}function lo(t){let e=t>>>0;return()=>{e=e+1831565813>>>0;let n=Math.imul(e^e>>>15,1|e);return n=n+Math.imul(n^n>>>7,61|n)^n,((n^n>>>14)>>>0)/4294967296}}function Me({amp:t=1,length:e,seed:n=1}){let o=lo(n),r=new Float64Array(e);for(let s=0;s<e;s+=2){let a=Math.sqrt(-2*Math.log(1-o())),i=K*o();r[s]=t*a*Math.cos(i),s+1<e&&(r[s+1]=t*a*Math.sin(i))}return r}function co({amp:t=1,length:e,seed:n=1}){if(e<2)return new Float64Array(e);let o=dt(e),{re:r,im:s}=$t(Me({length:o,seed:n}));r[0]=s[0]=0;for(let l=1;l<o;l++){let d=1/Math.sqrt(Math.min(l,o-l));r[l]*=d,s[l]*=d}let a=Ht(r,s).re.slice(0,e),i=Math.sqrt(a.reduce((l,d)=>l+d*d,0)/e);for(let l=0;l<e;l++)a[l]*=t/i;return a}var we=[0,4,7,12,7,4,2,5,9,14,9,5];function ho({amp:t,fs:e,length:n}){let o=new Float64Array(n),r=Math.round(e/4),s=0;for(let a=0;a<n;a++){let i=Math.floor(a/r),l=261.626*2**(we[i%we.length]/12),d=a-i*r,f=Math.min(1,d/(e/200),(r-d)/(e/50));s+=K*l/e,o[a]=t*f*Math.sin(s)}return o}function be(t,{fs:e,duration:n}){let o=Math.max(1,Math.round(e*n)),r=new Float64Array(o);return t.forEach((s,a)=>{let i=s.amp??.5,l;s.type==="chirp"?l=io({f0:s.freq,f1:s.freq2,amp:i,fs:e,length:o,method:s.method}):s.type==="melody"?l=ho({amp:i,fs:e,length:o}):s.type==="white"?l=Me({amp:i,length:o,seed:s.seed??a+1}):s.type==="pink"?l=co({amp:i,length:o,seed:s.seed??a+1}):s.type==="impulse"?(l=new Float64Array(o),l[Math.min(o-1,Math.round((s.at??0)*e))]=i):l=no(s.type,{freq:s.freq,amp:i,fs:e,length:o,aliased:s.aliased});for(let d=0;d<o;d++)r[d]+=l[d]}),r}function xe(t){let e=t*t/4,n=1,o=1;for(let r=1;r<500&&(n*=e/(r*r),o+=n,!(n<o*1e-17));r++);return o}var ve={boxcar:[1],hann:[.5,.5],hamming:[.54,.46],blackman:[.42,.5,.08],blackmanharris:[.35875,.48829,.14128,.01168],flattop:[.21557895,.41663158,.277263158,.083578947,.006947368]},fo=[...Object.keys(ve),"triang","kaiser"];function ut(t,e,{beta:n=8.6,symmetric:o=!1}={}){if(!fo.includes(t))throw new Error(`Unknown window: ${t}`);if(e<=1)return new Float64Array(Math.max(e,0)).fill(1);let r=o?e:e+1,s=new Float64Array(e);for(let a=0;a<e;a++)if(t==="kaiser"){let i=2*a/(r-1)-1;s[a]=xe(n*Math.sqrt(Math.max(0,1-i*i)))/xe(n)}else if(t==="triang"){let i=Math.floor((r+1)/2),l=Math.min(a+1,r-a);s[a]=r%2?l/i:(2*l-1)/r}else{let i=2*Math.PI*a/(r-1),l=0,d=1;ve[t].forEach((f,c)=>{l+=d*f*Math.cos(c*i),d=-d}),s[a]=l}return s}function qt(t,e=-160){let n=new Float64Array(t.length);for(let o=0;o<t.length;o++)n[o]=t[o]>0?Math.max(e,20*Math.log10(t[o])):e;return n}function Ae({freq:t,amp:e},n=1){let o=n;for(let l=n+1;l<e.length;l++)e[l]>e[o]&&(o=l);if(o<=0||o>=e.length-1||!(e[o-1]>0&&e[o+1]>0))return{freq:t[o]??0,amp:e[o]??0};let[r,s,a]=[e[o-1],e[o],e[o+1]].map(l=>Math.log(l)),i=.5*(r-a)/(r-2*s+a||1);return{freq:t[o]+i*(t[1]-t[0]),amp:Math.exp(s-.25*(r-a)*i)}}function ke(t,e,{size:n=1024,hop:o=n>>2,window:r="hann",maxColumns:s=1/0}={}){if(!Pt(n))throw new Error("stft: frame size must be a power of two");let a=ut(r,n),i=a.reduce((m,w)=>m+w,0),l=(n>>1)+1,d=Math.max(1,Math.floor((t.length-1)/o)+1),f=Math.max(1,Math.ceil(d/s)),c=Math.ceil(d/f),h=new Float32Array(c*l),u=new Float64Array(n),g=new Float64Array(n);for(let m=0;m<d;m++){let w=Math.max(0,Math.min(m*o-(n>>1),t.length-n));for(let b=0;b<n;b++){let A=w+b;u[b]=A<t.length?t[A]*a[b]:0,g[b]=0}_(u,g);for(let b=0;b<l;b++){let A=b===0||2*b===n?1:2,z=Math.floor(m/f)*l+b;h[z]=Math.max(h[z],A*Math.hypot(u[b],g[b])/i)}}let p=f*o/e;return{data:h,frames:c,bins:l,binWidth:e/n,step:p,time:m=>m*p}}function Ut(t,e,{segment:n=4096,window:o="hann"}={}){let r=Math.min(n,t.length),s=ut(o,r),a=s.reduce((m,w)=>m+w,0),i=(n>>1)+1,l=Float64Array.from({length:i},(m,w)=>w*e/n),d=new Float64Array(i),f=new Float64Array(n),c=new Float64Array(n),h=Math.max(1,r>>1),u=[];for(let m=0;r&&m+r<=t.length;m+=h)u.push(m);u.length&&u.at(-1)+r<t.length&&u.push(t.length-r);let g=u.length;for(let m of u){f.fill(0),c.fill(0);for(let w=0;w<r;w++)f[w]=t[m+w]*s[w];_(f,c);for(let w=0;w<i;w++)d[w]+=f[w]*f[w]+c[w]*c[w]}let p=new Float64Array(i);for(let m=0;m<i;m++){let w=m===0||2*m===n?1:2;p[m]=g&&a?w*Math.sqrt(d[m]/g)/a:0}return{freq:l,amp:p}}var Vt=(t,e)=>String.fromCharCode(...[0,1,2,3].map(n=>t.getUint8(e+n)));function Fe(t){let e=new DataView(t);if(e.byteLength<12||Vt(e,0)!=="RIFF"||Vt(e,8)!=="WAVE")throw new Error("Not a WAV file");let n,o;for(let u=12;u+8<=e.byteLength;){let g=Vt(e,u),p=e.getUint32(u+4,!0),m=u+8;if(g==="fmt "&&p>=16&&m+16<=e.byteLength){let w=e.getUint16(m,!0);w===65534&&p>=40&&m+26<=e.byteLength&&(w=e.getUint16(m+24,!0)),n={code:w,channels:e.getUint16(m+2,!0),rate:e.getUint32(m+4,!0),bits:e.getUint16(m+14,!0)}}else g==="data"&&(o={start:m,size:Math.min(p,e.byteLength-m)});u=m+p+p%2}if(!n||!o)throw new Error("Damaged WAV file: missing format or data");let{code:r,channels:s,rate:a,bits:i}=n,d={"1:8":u=>(e.getUint8(u)-128)/128,"1:16":u=>e.getInt16(u,!0)/32768,"1:24":u=>(e.getUint16(u,!0)|e.getInt8(u+2)<<16)/8388608,"1:32":u=>e.getInt32(u,!0)/2147483648,"3:32":u=>e.getFloat32(u,!0),"3:64":u=>e.getFloat64(u,!0)}[`${r}:${i}`];if(!d||s<1||s>32||!(a>0))throw new Error(`Unsupported WAV format (code ${r}, ${i} bits, ${s} channels)`);let f=i/8,c=Math.floor(o.size/(f*s)),h=Array.from({length:s},()=>new Float64Array(c));for(let u=0;u<c;u++)for(let g=0;g<s;g++){let p=d(o.start+(u*s+g)*f);h[g][u]=Number.isFinite(p)?p:0}return{sampleRate:a,channels:h}}function Ee(t,e,{format:n="int16"}={}){let o=n==="float32",r=o?4:2,s=t.length*r,a=new DataView(new ArrayBuffer(44+s)),i=(l,d)=>[...d].forEach((f,c)=>a.setUint8(l+c,f.charCodeAt(0)));i(0,"RIFF"),a.setUint32(4,36+s,!0),i(8,"WAVE"),i(12,"fmt "),a.setUint32(16,16,!0),a.setUint16(20,o?3:1,!0),a.setUint16(22,1,!0),a.setUint32(24,e,!0),a.setUint32(28,e*r,!0),a.setUint16(32,r,!0),a.setUint16(34,r*8,!0),i(36,"data"),a.setUint32(40,s,!0);for(let l=0;l<t.length;l++){let d=t[l]||0;o?a.setFloat32(44+l*r,d,!0):a.setInt16(44+l*r,Math.max(-32768,Math.min(32767,Math.round(d*32768))),!0)}return a.buffer}function uo(t,e){let n=new Float64Array(t.length+e.length-1);for(let o=0;o<t.length;o++)for(let r=0;r<e.length;r++)n[o+r]+=t[o]*e[r];return n}function po(t,e){let n=new Float64Array(t.length+e.length-1),o=dt(Math.max(64,4*e.length)),r=o-e.length+1,s=new Float64Array(o),a=new Float64Array(o);s.set(e),_(s,a);let i=new Float64Array(o),l=new Float64Array(o);for(let d=0;d<t.length;d+=r){i.fill(0),l.fill(0);for(let f=0;f<r&&d+f<t.length;f++)i[f]=t[d+f];_(i,l);for(let f=0;f<o;f++){let c=i[f]*s[f]-l[f]*a[f],h=i[f]*a[f]+l[f]*s[f];i[f]=c,l[f]=-h}_(i,l);for(let f=0;f<o&&d+f<n.length;f++)n[d+f]+=i[f]/o}return n}function pt(t,e){return e.length?(t.length>64&&e.length>64?po(e,t):uo(e,t)).slice(0,e.length):new Float64Array(0)}function mt(t,e,n){let o=Float64Array.from(e);return t.forEach(([r,s,a,,i,l],d)=>{let f=n?n[d][0]:0,c=n?n[d][1]:0;for(let h=0;h<o.length;h++){let u=o[h],g=r*u+f;f=s*u-i*g+c,c=a*u-l*g,o[h]=g}n&&(n[d][0]=f,n[d][1]=c)}),o}function Ie({b:t,a:e},n){let o=new Float64Array(n.length);for(let r=0;r<n.length;r++){let s=0;for(let a=0;a<t.length&&a<=r;a++)s+=t[a]*n[r-a];for(let a=1;a<e.length&&a<=r;a++)s-=e[a]*o[r-a];o[r]=s}return o}function mo(t){let e=1;return t.map(([n,o,r,,s,a])=>{let i=(n+o+r)/(1+s+a),l=r-a*i,f=[(o-s*i+l)*e,l*e];return e*=i,f})}function zt(t,e){let n=Math.min(t.filter(f=>f[2]===0).length,t.filter(f=>f[5]===0).length),o=Math.min(3*(2*t.length+1-n),e.length-1);if(e.length===0)return new Float64Array(0);let r=e.length,s=new Float64Array(r+2*o);for(let f=0;f<o;f++)s[f]=2*e[0]-e[o-f],s[o+r+f]=2*e[r-1]-e[r-2-f];s.set(e,o);let a=mo(t),i=f=>mt(t,f,a.map(([c,h])=>[c*f[0],h*f[0]])),l=i(s);return i(l.reverse()).reverse().slice(o,o+r)}var Se=new DataView(new ArrayBuffer(8));function Pe(t){Se.setFloat64(0,t);let e=Se.getBigUint64(0),n=Number(e>>52n&0x7ffn),o=e&0xfffffffffffffn;return n&&(o|=1n<<52n),[e>>63n?-o:o,(n||1)-1075]}function Xt(t){let e=Array.from(t,Pe),n=Math.min(0,...e.filter(([o])=>o).map(([,o])=>o));return{list:e.map(([o,r])=>o?o<<BigInt(r-n):0n),low:n}}var gt=t=>t<0n?-t:t,go=4e3;function wo(t){let e=t;for(;e.length>1;){let n=e[0],o=e[e.length-1],r=e;if(gt(o)>=gt(n))return!1;e=r.slice(0,-1).map((a,i)=>n*a-o*r[r.length-1-i]);let s=gt(e[0]).toString(2).length-go;s>0&&(e=e.map(a=>a>>BigInt(s)))}return!0}function $e(t){let e=Xt(t).list,n=1n;for(let o=0;e.length>1;o++){let r=e[0],s=e[e.length-1],a=e;if(gt(s)>=gt(r))return!1;let i=o>=2?n:1n;e=a.slice(0,-1).map((l,d)=>(r*l-s*a[a.length-1-d])/i),n=r}return!0}function qe(t){let{list:e}=Xt(t),n=e.length-1;if(n===0)return 0;let o=a=>{let i=BigInt(Math.round(a*1048576));return wo(e.map((l,d)=>l*i**BigInt(n-d)<<BigInt(20*d)))},r=0,s=1;for(;!o(s);)s*=2;for(;s-r>4e-6;){let a=(r+s)/2;o(a)?s=a:r=a}return(r+s)/2}var jt=200;function Te(t){let[e,n]=Pe(t),o=n+jt;return o>=0?e<<BigInt(o):e>>BigInt(-o)}function ze(t,e){let{list:n,low:o}=Xt(t),r=Te(Math.cos(e)),s=Te(-Math.sin(e)),a=BigInt(jt),i=h=>{let u=0n,g=0n;for(let m=h.length-1;m>=0;m--)[u,g]=[(u*r-g*s>>a)+(h[m]<<a),u*s+g*r>>a];let p=2**(o-jt);return[Number(u)*p,Number(g)*p]},[l,d]=i(n),[f,c]=i(n.map((h,u)=>h*BigInt(u)));return{re:l,im:d,dre:f,dim:c}}function Ce(t,e){let n=0,o=0,r=0,s=0;for(let a=0;a<t.length;a++){let i=t[a]*Math.cos(e*a),l=-t[a]*Math.sin(e*a);n+=i,o+=l,r+=a*i,s+=a*l}return{re:n,im:o,dre:r,dim:s}}var Re=t=>t.taps?[{b:t.taps}]:t.direct?[{...t.direct,at:ze}]:t.sos.map(e=>({b:e.slice(0,3),a:e.slice(3,6)}));function Ne(t,e,n){if(!t)return e?[[-n/e,0]]:[];let o=e/t,r=n/t,s=o*o-4*r;return s<0?[[-o/2,Math.sqrt(-s)/2],[-o/2,-Math.sqrt(-s)/2]]:[[(-o+Math.sqrt(s))/2,0],[(-o-Math.sqrt(s))/2,0]]}function J(t,e,n=2048){let o=e/2,r=new Set;for(let s=0;s<n;s++)r.add(s*o/(n-1));for(let s of t)for(let a of s?.sos??[])for(let[i,l]of[...Ne(a[0],a[1],a[2]),...Ne(a[3],a[4],a[5])]){let d=Math.atan2(l,i),f=Math.abs(1-Math.hypot(i,l));for(let c of[-8,-4,-2,-1,-.5,-.25,0,.25,.5,1,2,4,8]){let h=(d+c*f)*e/(2*Math.PI);h>=0&&h<=o&&r.add(h)}}return Float64Array.from(r).sort()}function H(t,e,n){let o=new Float64Array(e.length),r=new Float64Array(e.length),s=Re(t);for(let a=0;a<e.length;a++){let i=2*Math.PI*e[a]/n,l=1,d=0;for(let{b:f,a:c,at:h=Ce}of s){let{re:u,im:g}=h(f,i);if(c){let p=h(c,i),m=p.re*p.re+p.im*p.im;[u,g]=[(u*p.re+g*p.im)/m,(g*p.re-u*p.im)/m]}[l,d]=[l*u-d*g,l*g+d*u]}o[a]=t.zeroPhase?l*l+d*d:l,r[a]=t.zeroPhase?0:d}return{re:o,im:r}}function Be(t,e,n){let o=new Float64Array(e.length);if(t.zeroPhase)return o;let r=Re(t),s=(a,i,l,d)=>{let f=a(i,l),c=f.re*f.re+f.im*f.im,h=i.reduce((u,g)=>u+Math.abs(g),0);return d&&c<=(1e-9*h)**2?NaN:(f.dre*f.re+f.dim*f.im)/c};for(let a=0;a<e.length;a++){let i=2*Math.PI*e[a]/n,l=0;for(let{b:d,a:f,at:c=Ce}of r)l+=s(c,d,i,!0)-(f?s(c,f,i,!1):0);o[a]=l}return o}function Zt(t,e){return t.taps?pt(t.taps,e):t.direct?Ie(t.direct,e):mt(t.sos,e)}function _e(t,e,n){let o=t.zeroPhase?Math.floor((e-1)/2):0,r=t.zeroPhase&&t.direct,s=new Float64Array(r?2*e:e);return n?s.fill(1,o):s[o]=1,r?Zt(t,Zt(t,s).reverse()).reverse().slice(0,e):t.zeroPhase?zt(t.sos,s):Zt(t,s)}var Le=(t,e)=>_e(t,e,!1),De=(t,e)=>_e(t,e,!0);var x=(t,e=0)=>({re:t,im:e}),L=(t,e)=>x(t.re+e.re,t.im+e.im),N=(t,e)=>x(t.re-e.re,t.im-e.im),$=(t,e)=>x(t.re*e.re-t.im*e.im,t.re*e.im+t.im*e.re),B=(t,e)=>x(t.re*e,t.im*e),We=t=>x(-t.re,-t.im),wt=t=>x(t.re,-t.im),U=t=>Math.hypot(t.re,t.im);function q(t,e){let n=e.re*e.re+e.im*e.im;return x((t.re*e.re+t.im*e.im)/n,(t.im*e.re-t.re*e.im)/n)}function yt(t){let e=U(t);if(e===0)return x(0,0);if(t.re>=0){let o=Math.sqrt((e+t.re)/2);return x(o,t.im/(2*o))}let n=Math.sqrt((e-t.re)/2)*(t.im<0?-1:1);return x(t.im/(2*n),n)}var Nt=t=>t.reduce($,x(1,0));function Oe(t,e=200){let n=Array.from(t),r=Math.max(0,...n.map(Math.abs))*1e-14;for(;n.length&&Math.abs(n[0])<=r;)n.shift();let s=0;for(;n.length>1&&Math.abs(n.at(-1))<=r;)n.pop(),s++;let a=Array.from({length:s},()=>x(0)),i=n.length-1;if(i<1)return a;let l=Math.abs(n[i]/n[0])**(1/i)||1,d=Array.from({length:i},(c,h)=>{let u=2*Math.PI*h/i+.4;return x(l*Math.cos(u),l*Math.sin(u))}),f=new Array(i).fill(!1);for(let c=0;c<e&&!f.every(Boolean);c++)for(let h=0;h<i;h++){if(f[h])continue;let u=x(n[0]),g=x(0);for(let b=1;b<=i;b++)g=L($(g,d[h]),u),u=L($(u,d[h]),x(n[b]));if(U(u)===0){f[h]=!0;continue}let p=q(u,g),m=x(0);for(let b=0;b<i;b++)b!==h&&(m=L(m,q(x(1),N(d[h],d[b]))));let w=q(p,N(x(1),$(p,m)));if(!Number.isFinite(w.re)||!Number.isFinite(w.im)){f[h]=!0;continue}d[h]=N(d[h],w),f[h]=U(w)<=1e-14*Math.max(1,U(d[h]))}return[...d,...a]}function yo(t,e){if(e==="float32")return Float64Array.from(t,Math.fround);let n=e,o=Math.max(0,...Array.from(t,Math.abs));if(o===0)return new Float64Array(t.length);let r=2**(n-1)-1,s=2**(Math.floor(Math.log2(o))-(n-2));return Math.round(o/s)>r&&(s*=2),Float64Array.from(t,a=>Math.round(a/s)*s)}function Gt(t,e){let n=o=>yo(o,e);return t.zeroPhase?{...Gt({...t,zeroPhase:!1},e),zeroPhase:!0}:t.taps?{taps:n(t.taps)}:t.direct?{direct:{b:n(t.direct.b),a:n(t.direct.a)}}:{sos:t.sos.map(o=>[...n(o.slice(0,3)),...n(o.slice(3,6))])}}var He=(t,e)=>{let n=new Array(t.length+e.length-1).fill(0);return t.forEach((o,r)=>e.forEach((s,a)=>{n[r+a]+=o*s})),n};function Ue(t){return{b:t.reduce((e,n)=>He(e,n.slice(0,3)),[1]),a:t.reduce((e,n)=>He(e,n.slice(3,6)),[1])}}var Ve=t=>t.taps?[]:t.direct?[t.direct.a]:t.sos.map(e=>e.slice(3,6)),je=t=>Math.max(0,...Ve(t).map(qe)),Xe=t=>Ve(t).every($e);function Ze(t,e,n){let o=J([t,e],n),r=H(t,o,n),s=H(e,o,n),a=0;return o.forEach((i,l)=>{let d=Math.hypot(r.re[l],r.im[l]);d>.001&&(a=Math.max(a,Math.abs(20*Math.log10(Math.hypot(s.re[l],s.im[l])/d))))}),a}var Yt=["lowpass","highpass","bandpass","bandstop"],Ge=t=>t===0?1:Math.sin(Math.PI*t)/(Math.PI*t);function Mo(t,e,n){if(!Yt.includes(t))throw new Error(`Unknown filter type: ${t}`);let o=t==="bandpass"||t==="bandstop",r=(o?Array.from(e):[e]).map(i=>i/(n/2));if(r.length!==(o?2:1)||!r.every(i=>i>0&&i<1))throw new Error(`Cutoff frequencies must lie between 0 and ${n/2} Hz (half the sample rate)`);if(o&&!(r[0]<r[1]))throw new Error("The lower cutoff must be below the upper one");let[s,a]=r;return{lowpass:[[0,s]],highpass:[[s,1]],bandpass:[[s,a]],bandstop:[[0,s],[a,1]]}[t]}function Ye({type:t,cutoff:e,fs:n,numtaps:o,window:r="hamming",beta:s}){let a=Mo(t,e,n);if(!Number.isInteger(o)||o<2)throw new Error("numtaps must be 2 or more");if(o%2===0&&a.at(-1)[1]===1)throw new Error(`A ${t} filter needs an odd number of taps (an even one is zero at Nyquist)`);let i=ut(r,o,{beta:s,symmetric:!0}),l=new Float64Array(o),d=(o-1)/2;for(let g=0;g<o;g++){let p=g-d,m=0;for(let[w,b]of a)m+=b*Ge(b*p)-w*Ge(w*p);l[g]=m*i[g]}let[f,c]=a[0],h=f===0?0:c===1?1:(f+c)/2,u=0;for(let g=0;g<o;g++)u+=l[g]*Math.cos(Math.PI*(g-d)*h);for(let g=0;g<o;g++)l[g]/=u;return l}function Ke(t,e,n){let o=Math.abs(t);if(o<8)throw new Error("Attenuation must be at least 8 dB for this estimate");let r=o>50?.1102*(o-8.7):o>21?.5842*(o-21)**.4+.07886*(o-21):0;return{numtaps:Math.ceil((o-7.95)/(2.285*Math.PI*(e/(n/2)))+1),beta:r}}function bo({numtaps:t,bands:e,desired:n,weight:o,fs:r}){if(!Number.isInteger(t)||t<3)throw new Error("numtaps must be 3 or more");if(!e.length||n.length!==e.length||o.length!==e.length)throw new Error("Give one desired value and one weight for each band");let s=-1;if(e.forEach(([a,i],l)=>{if(!(a>=0&&i<=r/2&&a<i&&a>s))throw new Error(`Bands must rise, not overlap and stay within 0 \u2026 ${r/2} Hz`);if(!(o[l]>0))throw new Error("Weights must be positive");s=i}),t%2===0&&n.at(-1)!==0&&e.at(-1)[1]>=r/2)throw new Error("This filter needs an odd number of taps (an even one is zero at Nyquist)")}function xo(t){let e=new Float64Array(t.length),n=new Float64Array(t.length);for(let r=0;r<t.length;r++){let s=0,a=1;for(let i=0;i<t.length;i++){if(i===r)continue;let l=t[r]-t[i];s-=Math.log(Math.abs(l)),l<0&&(a=-a)}e[r]=s,n[r]=a}let o=Math.max(...e);return e.map((r,s)=>n[s]*Math.exp(r-o))}function Je(t,e,n,o){let r=0,s=0;for(let a=0;a<e.length;a++){let i=t-e[a];if(Math.abs(i)<1e-14)return o[a];let l=n[a]/i;r+=l*o[a],s+=l}return r/s}function vo(t,e,n){let o=[];for(let s=0;s<t.length;s++){let a=Math.sign(t[s])||1,i=e.first.has(s)?-1/0:a*t[s-1],l=e.last.has(s)?-1/0:a*t[s+1];a*t[s]>=i&&a*t[s]>l&&o.push(s)}let r=[];for(let s of o){let a=r.at(-1);a!==void 0&&Math.sign(t[a])===Math.sign(t[s])?Math.abs(t[s])>Math.abs(t[a])&&(r[r.length-1]=s):r.push(s)}for(;r.length>n;){let s=0;for(let i=1;i<r.length;i++)Math.abs(t[r[i]])<Math.abs(t[r[s]])&&(s=i);if(s===0||s===r.length-1)r.splice(s,1);else if(r.length-n===1){let i=Math.abs(t[r[0]]),l=Math.abs(t[r.at(-1)]);i<l?r.shift():r.pop()}else{let i=Math.abs(t[r[s-1]]),l=Math.abs(t[r[s+1]]);r.splice(i<l?s-1:s,2)}}return r}function Qe({bands:t,desired:e,weight:n,fs:o,gridDensity:r=64},s,a){let i=Math.PI/(r*(s+1)),l=[],d=[],f=[],c=[],h={first:new Set,last:new Set};return t.forEach(([u,g],p)=>{let m=2*Math.PI*u/o,w=2*Math.PI*g/o;a&&(w=Math.min(w,Math.PI-i));let b=Math.max(1,Math.ceil((w-m)/i)),A=l.length;h.first.add(A);for(let z=0;z<=b;z++){let k=m+(w-m)*z/b,E=a?Math.cos(k/2):1;l.push(k),d.push(e[p]/E),f.push(n[p]*E)}h.last.add(l.length-1),c.push([A,l.length-1])}),{omega:l,x:l.map(Math.cos),D:d,W:f,edges:h,ranges:c}}function Kt({x:t,D:e,W:n,edges:o},r,s){let a=r.length,i=r,l,d,f,c=0,h=!1,u=0,g=new Float64Array(t.length);for(;u<s&&!h;){u++,l=i.map(k=>t[k]),d=xo(l);let p=0,m=0,w=1;for(let k=0;k<a;k++)p+=d[k]*e[i[k]],m+=w*d[k]/n[i[k]],w=-w;c=p/m,f=i.map((k,E)=>e[k]-(E%2?-1:1)*c/n[k]);let b=0;for(let k=0;k<t.length;k++)g[k]=n[k]*(e[k]-Je(t[k],l,d,f)),b=Math.max(b,Math.abs(g[k]));let A=vo(g,o,a);if(h=A.length===a&&A.every((k,E)=>k===i[E])||b-Math.abs(c)<=1e-7*Math.abs(c)+1e-13,!h){if(A.length<a)break;i=A}}return{chosen:i,nodes:l,weights:d,values:f,delta:c,converged:h,iterations:u}}var Ao=(t,e)=>Array.from({length:e},(n,o)=>Math.round(o*(t.x.length-1)/(e-1)));function ko(t,e){let n=t.ranges.map(([i,l])=>l-i+1),o=n.reduce((i,l)=>i+l,0),r=n.map(i=>Math.max(Math.min(2,i),Math.floor(e*i/o))),s=()=>r.reduce((i,l)=>i+l,0);for(;s()>e;)r[r.indexOf(Math.max(...r))]--;let a=()=>n.map((i,l)=>i-r[l]);for(;s()<e;)r[a().indexOf(Math.max(...a()))]++;return t.ranges.flatMap(([i,l],d)=>Array.from({length:r[d]},(f,c)=>i+Math.round(c*(l-i)/Math.max(1,r[d]-1))))}function Fo(t,e,n){let o=t.ranges.map((l,d)=>n.frequencies.filter(f=>f.band===d).map(f=>f.w)),r=n.frequencies.length,s=new Set,a=0,i=0;t.ranges.forEach(([l,d],f)=>{let c=o[f];a+=c.length;let h=Math.round(e*a/r),u=h-i;i=h;for(let g=0;g<u&&c.length;g++){let p=u===1?0:g*(c.length-1)/(u-1),m=Math.floor(p),w=c[m]+(p-m)*((c[m+1]??c[m])-c[m]),b=t.omega[d]-t.omega[l],A=l+Math.round((w-t.omega[l])/(b||1)*(d-l));s.add(Math.max(l,Math.min(d,A)))}});for(let l=0;s.size<e&&l<t.x.length;l++)s.add(l);return[...s].sort((l,d)=>l-d)}function tn(t,e,n){let o=Qe(t,e,n),r=e+2;if(o.x.length<r)throw new Error("The bands are too narrow for this many taps");let s=t.maxIterations??60,a;if(e>12){let i=tn(t,Math.floor(e/2),n);i.converged&&(a=Kt(o,Fo(o,r,i),s))}if(!a?.converged){let i=Kt(o,Ao(o,r),s);(!a||i.converged)&&(a=i)}if(!a.converged){let i=Kt(o,ko(o,r),s);i.converged&&(a=i)}return a.frequencies=a.chosen.map(i=>({w:o.omega[i],band:o.ranges.findIndex(([l,d])=>i>=l&&i<=d)})),a}function Eo({omega:t,D:e,W:n},o,r){let s=(o.length-1)/2,a=0;return t.forEach((i,l)=>{let d=0;for(let c=0;c<o.length;c++)d+=o[c]*Math.cos(i*(c-s));let f=r?Math.cos(i/2):1;a=Math.max(a,Math.abs(n[l]/f*(e[l]*f-d)))}),a}function en(t){let{numtaps:e}=t;bo(t);let n=e%2===0,o=n?e/2-1:(e-1)/2,{nodes:r,weights:s,values:a,delta:i,converged:l,iterations:d}=tn(t,o,n),f=w=>Je(Math.cos(w),r,s,a)*(n?Math.cos(w/2):1),c=Math.floor((e-1)/2),h=Array.from({length:c+1},(w,b)=>f(2*Math.PI*b/e)),u=(e-1)/2,g=new Float64Array(e);for(let w=0;w<e;w++){let b=h[0];for(let A=1;A<=c;A++)b+=2*h[A]*Math.cos(2*Math.PI*A*(w-u)/e);g[w]=b/e}let p=Math.abs(i),m=Eo(Qe(t,o,n),g,n)<=1.5*p+1e-6;return{taps:g,ripple:p,iterations:d,converged:l,sound:m}}var Ct=t=>Math.sqrt((1-t)*(1+t));function Rt(t,e=Ct(t)){let n=[];for(;t>1e-15&&n.length<30;)t=(t/(1+e))**2,n.push(t),e=Ct(t);return n}function Mt(t,e){return Rt(t,e).reduce((n,o)=>n*(1+o),Math.PI/2)}function nn(t,e){for(let n=e.length-1;n>=0;n--){let o=e[n];t=q(B(t,1+o),L(x(1),B($(t,t),o)))}return t}var Io=({re:t,im:e})=>x(Math.sin(t)*Math.cosh(e),Math.cos(t)*Math.sinh(e)),So=({re:t,im:e})=>x(Math.cos(t)*Math.cosh(e),-Math.sin(t)*Math.sinh(e)),Jt=(t,e,n)=>nn(Io(B(t,Math.PI/2)),Rt(e,n)),Qt=(t,e,n)=>nn(So(B(t,Math.PI/2)),Rt(e,n));function on(t,e){let n=e;for(let s of Rt(e)){let a=yt(N(x(1),B($(t,t),n*n)));t=q(B(t,2),B(L(x(1),a),1+s)),n=s}let o=yt(N(x(1),$(t,t))),r=L(x(-t.im,t.re),o);return B(x(Math.atan2(r.im,r.re),-Math.log(Math.hypot(r.re,r.im))),2/Math.PI)}function rn(t,e){let n=Ct(e),o=n**t;for(let r=1;r<=Math.floor(t/2);r++)o*=Jt(x((2*r-1)/t),n,e).re**4;return{k:Ct(o),complement:o}}var pn=["butter","cheby1","cheby2","ellip"],Q=24,sn=20,an=200;function mn(t){if(!(t>0&&t<=sn))throw new Error(`Pass-band ripple must be above 0 and at most ${sn} dB`)}function gn(t){if(!(t>0&&t<=an))throw new Error(`Stop-band attenuation must be above 0 and at most ${an} dB`)}var wn=t=>t.re,V=t=>Nt(t.map(We));function To(t){let e=[];for(let n=-t+1;n<t;n+=2){let o=Math.PI*n/(2*t);e.push(x(-Math.cos(o),-Math.sin(o)))}return{z:[],p:e,k:1}}function Po(t,e){let n=Math.sqrt(10**(e/10)-1),o=Math.asinh(1/n)/t,r=[];for(let a=-t+1;a<t;a+=2){let i=Math.PI*a/(2*t);r.push(x(-Math.sinh(o)*Math.cos(i),-Math.cosh(o)*Math.sin(i)))}let s=V(r).re;return t%2===0&&(s/=Math.sqrt(1+n*n)),{z:[],p:r,k:s}}function $o(t,e){let n=1/Math.sqrt(10**(e/10)-1),o=Math.asinh(1/n)/t,r=[],s=[];for(let i=-t+1;i<t;i+=2){let l=Math.PI*i/(2*t);i!==0&&r.push(x(0,1/Math.sin(l))),s.push(q(x(1),x(-Math.sinh(o)*Math.cos(l),-Math.cosh(o)*Math.sin(l))))}let a=q(V(s),V(r)).re;return{z:r,p:s,k:a}}function qo(t,e,n){let o=Math.sqrt(10**(e/10)-1),r=Math.sqrt(10**(n/10)-1),s=o/r;if(t===1)return{z:[],p:[x(-1/o)],k:1/o};let{k:a,complement:i}=rn(t,s),l=$(x(0,-1/t),on(x(0,1/o),s)),d=[],f=[];for(let u=1;u<=Math.floor(t/2);u++){let g=(2*u-1)/t,p=x(0,1/(a*Qt(x(g),a,i).re)),m=$(x(0,1),Qt(N(x(g),$(x(0,1),l)),a,i));d.push(p,wt(p)),f.push(m,wt(m))}t%2&&f.push(x($(x(0,1),Jt($(x(0,1),l),a,i)).re));let h=(t%2?1:1/Math.sqrt(1+o*o))*q(V(f),V(d)).re;return{z:d,p:f,k:h}}function zo({z:t,p:e,k:n},o){return{z:t.map(r=>B(r,o)),p:e.map(r=>B(r,o)),k:n*o**(e.length-t.length)}}function No({z:t,p:e,k:n},o){let r=a=>q(x(o),a),s=t.map(r);for(let a=t.length;a<e.length;a++)s.push(x(0));return{z:s,p:e.map(r),k:n*wn(q(V(t),V(e)))}}var Bt=(t,e)=>t.flatMap(n=>{let o=yt(N($(n,n),x(e*e)));return[L(n,o),N(n,o)]});function Co({z:t,p:e,k:n},o,r){let s=e.length-t.length,a=Bt(t.map(i=>B(i,r/2)),o);for(let i=0;i<s;i++)a.push(x(0));return{z:a,p:Bt(e.map(i=>B(i,r/2)),o),k:n*r**s}}function Ro({z:t,p:e,k:n},o,r){let s=e.length-t.length,a=l=>q(x(r/2),l),i=Bt(t.map(a),o);for(let l=0;l<s;l++)i.push(x(0,o),x(0,-o));return{z:i,p:Bt(e.map(a),o),k:n*wn(q(V(t),V(e)))}}function Bo({z:t,p:e,k:n},o){let r=x(2*o),s=l=>q(L(r,l),N(r,l)),a=t.map(s);for(let l=t.length;l<e.length;l++)a.push(x(-1));let i=n*q(Nt(t.map(l=>N(r,l))),Nt(e.map(l=>N(r,l)))).re;return{z:a,p:e.map(s),k:i}}var ln=t=>Math.abs(t.im)<=1e-9*Math.max(1,U(t));function cn(t){return{pairs:t.filter(e=>!ln(e)&&e.im>0),reals:t.filter(ln).map(e=>e.re)}}function st(t,e){let n=0;for(let o=1;o<t.length;o++)e(t[o])<e(t[n])&&(n=o);return t.splice(n,1)[0]}var hn=(t,e)=>[1,-(t.re+e.re),$(t,e).re];function _o({z:t,p:e,k:n}){let o=t.slice(),r=e.slice();r.length%2&&(r.push(x(0)),o.push(x(0)));let s=cn(o),a=cn(r),i=[],l=d=>Math.abs(1-U(d));for(;a.pairs.length||a.reals.length;){let d=a.reals.length?Math.min(...a.reals.map(b=>Math.abs(1-Math.abs(b)))):1/0,f=a.pairs.length?Math.min(...a.pairs.map(l)):1/0,c,h;f<=d?(c=st(a.pairs,l),h=wt(c)):(c=x(st(a.reals,b=>Math.abs(1-Math.abs(b)))),h=x(st(a.reals,b=>Math.abs(1-Math.abs(b)))));let u=b=>U(N(b,c)),g=s.pairs.length?Math.min(...s.pairs.map(u)):1/0,p=s.reals.length?Math.min(...s.reals.map(b=>u(x(b)))):1/0,m,w;g<=p?(m=st(s.pairs,u),w=wt(m)):(m=x(st(s.reals,b=>u(x(b)))),w=x(st(s.reals,b=>u(x(b))))),i.push([...hn(m,w),...hn(c,h)])}i.reverse();for(let d=0;d<3;d++)i[0][d]*=n;return i}function ee(t,e,n){if(!Yt.includes(t))throw new Error(`Unknown filter type: ${t}`);let o=t==="bandpass"||t==="bandstop",r=(o?Array.from(e):[e]).map(s=>s/(n/2));if(r.length!==(o?2:1)||!r.every(s=>s>0&&s<1))throw new Error(`Cutoff frequencies must lie between 0 and ${n/2} Hz (half the sample rate)`);if(o&&!(r[0]<r[1]))throw new Error("The lower cutoff must be below the upper one");return r}var Lo=t=>4*Math.tan(Math.PI*t/2);function yn({family:t,type:e,cutoff:n,fs:o,order:r,rp:s=1,rs:a=40}){if(!pn.includes(t))throw new Error(`Unknown filter family: ${t}`);if(!Number.isInteger(r)||r<1||r>Q)throw new Error(`The order must be a whole number from 1 to ${Q}`);if((t==="cheby1"||t==="ellip")&&mn(s),(t==="cheby2"||t==="ellip")&&gn(a),t==="ellip"&&!(a>s))throw new Error("The stop-band attenuation must exceed the pass-band ripple");let i=ee(e,n,o).map(Lo),l=t==="butter"?To(r):t==="cheby1"?Po(r,s):t==="cheby2"?$o(r,a):qo(r,s,a);if(e==="lowpass")l=zo(l,i[0]);else if(e==="highpass")l=No(l,i[0]);else{let f=Math.sqrt(i[0]*i[1]),c=i[1]-i[0];l=(e==="bandpass"?Co:Ro)(l,f,c)}let d=Bo(l,2);return{sos:_o(d),zpk:d}}function Mn({family:t,type:e,passEdge:n,stopEdge:o,fs:r,rp:s,rs:a}){if(!pn.includes(t))throw new Error(`Unknown filter family: ${t}`);if(mn(s),gn(a),!(a>s))throw new Error("The stop-band attenuation must exceed the pass-band ripple");let i=ee(e,n,r),l=ee(e,o,r);if(!{lowpass:()=>i[0]<l[0],highpass:()=>l[0]<i[0],bandpass:()=>l[0]<i[0]&&i[1]<l[1],bandstop:()=>i[0]<l[0]&&l[1]<i[1]}[e]())throw new Error(`The stop edge is on the wrong side of the pass edge for a ${e} filter`);let f=A=>Math.tan(Math.PI*A/2),c=i.map(f),h=l.map(f),u=10**(s/10)-1,g=10**(a/10)-1;if(e==="bandstop"){let A=z=>k=>{let E=c.slice();return E[z]=k,dn(t,fn(e,E,h),u,g)};c[0]=un(A(0),c[0],h[0]-1e-12),c[1]=un(A(1),h[1]+1e-12,c[1])}let p=fn(e,c,h),m=Math.max(1,Math.ceil(dn(t,p,u,g))),w=c;if(t==="butter"){let A=u**(-1/(2*m));e==="lowpass"?w=[A*c[0]]:e==="highpass"?w=[c[0]/A]:e==="bandpass"?w=te(A,c):w=te(1/A,c)}else if(t==="cheby2"){let A=1/Math.cosh(Math.acosh(Math.sqrt(g/u))/m);e==="lowpass"?w=[c[0]/A]:e==="highpass"?w=[c[0]*A]:w=te(e==="bandpass"?1/A:A,c)}let b=w.map(A=>2/Math.PI*Math.atan(A)*(r/2));return{order:m,cutoff:b.length===1?b[0]:b}}function fn(t,e,n){let o={lowpass:()=>[n[0]/e[0]],highpass:()=>[e[0]/n[0]],bandpass:()=>n.map(r=>(r*r-e[0]*e[1])/(r*(e[0]-e[1]))),bandstop:()=>n.map(r=>r*(e[0]-e[1])/(r*r-e[0]*e[1]))}[t]();return Math.min(...o.map(Math.abs))}function dn(t,e,n,o){if(t==="butter")return Math.log(o/n)/(2*Math.log(e));if(t!=="ellip")return Math.acosh(Math.sqrt(o/n))/Math.acosh(e);let r=1/e,s=Math.sqrt(n/o),a=i=>Math.sqrt((1-i)*(1+i));return Mt(r)*Mt(a(s),s)/(Mt(a(r),r)*Mt(s))}function un(t,e,n){let o=(Math.sqrt(5)-1)/2;for(let r=0;r<80;r++){let s=n-o*(n-e),a=e+o*(n-e);t(s)<t(a)?n=a:e=s}return(e+n)/2}function te(t,[e,n]){let o=t*(n-e)/2,r=Math.sqrt(o*o+e*n);return[r-o,r+o]}var Do=1001,Wo=501,Oo={butter:"Butterworth",cheby1:"Chebyshev I",cheby2:"Chebyshev II",ellip:"Elliptic"};function bn(){return{method:"iir",type:"lowpass",f1:1e3,f2:2e3,family:"butter",order:6,rp:1,rs:40,auto:!1,stop1:1500,stop2:2600,numtaps:101,window:"hamming",beta:8.6,width:400,stopWeight:1}}var _t=t=>t==="bandpass"||t==="bandstop",Lt=t=>_t(t.type)?[t.f1,t.f2]:t.f1;function at(t,e,n){if(!(Number.isFinite(t)&&e(t)))throw new Error(n)}function Ho(t,e){if(![Lt(t)].flat().every(o=>Number.isFinite(o)&&o>0&&o<e/2))throw new Error(`Cutoff frequencies must lie between 0 and ${e/2} Hz (half the sample rate)`);if(_t(t.type)&&!(t.f1<t.f2))throw new Error("The lower cutoff must be below the upper one")}function ne(t,e){let n=t.width/2;if(!(t.width>0))throw new Error("The transition width must be above 0 Hz");let r=[0,...[Lt(t)].flat().flatMap(a=>[a-n,a+n]),e/2];for(let a=1;a<r.length;a++)if(!(r[a]>r[a-1]))throw new Error(`A ${t.width} Hz transition does not fit around these cutoffs; make it narrower`);return{lowpass:[1,0],highpass:[0,1],bandpass:[0,1,0],bandstop:[1,0,1]}[t.type].map((a,i)=>[r[2*i],r[2*i+1],a])}function xn(t,e){if(t.method==="remez"||t.method==="firwin"&&t.auto)return ne(t,e);if(t.method==="iir"&&t.auto){let n=e/2;return{lowpass:[[0,t.f1,1],[t.stop1,n,0]],highpass:[[0,t.stop1,0],[t.f1,n,1]],bandpass:[[0,t.stop1,0],[t.f1,t.f2,1],[t.stop2,n,0]],bandstop:[[0,t.f1,1],[t.stop1,t.stop2,0],[t.f2,n,1]]}[t.type]}return null}function oe(t,e,n){let o=1/0,r=-1/0,s=0,a=J([t],e,2);for(let[i,l,d]of n){let f=Array.from({length:2001},(h,u)=>i+(l-i)*u/2e3).concat(Array.from(a).filter(h=>h>i&&h<l)),c=H(t,f,e);for(let h=0;h<f.length;h++){let u=Math.hypot(c.re[h],c.im[h]);d?(o=Math.min(o,u),r=Math.max(r,u)):s=Math.max(s,u)}}return{passLossDb:-20*Math.log10(o),passPeakDb:20*Math.log10(r),stopAttenuationDb:-20*Math.log10(s)}}function Uo(t,e,n,o){if(t.zpk.p.some(u=>Math.hypot(u.re,u.im)>=1-1e-12))throw new Error("This filter is numerically unstable: a pole reaches the unit circle. Lower the order.");let[r,s]=[n].flat(),a=o/2,i={lowpass:[[0,r]],highpass:[[r,a]],bandpass:[[r,s]],bandstop:[[0,r],[s,a]]},l={lowpass:[[r,a]],highpass:[[0,r]],bandpass:[[0,r],[s,a]],bandstop:[[r,s]]},d=e.family==="cheby2"?l[e.type].map(u=>[...u,0]):i[e.type].map(u=>[...u,1]),f=oe(t,o,d),c="At this order double precision is not enough; lower the order.";if(e.family==="cheby2")return f.stopAttenuationDb>=e.rs-.1?[]:[`The stop band is only ${f.stopAttenuationDb.toFixed(1)} dB down instead of ${e.rs} dB. ${c}`];let h=e.family==="butter"?10*Math.log10(2):e.rp;return f.passLossDb<=h+Math.max(.05,.02*h)&&f.passPeakDb<=.05?[]:[`The pass band loses ${f.passLossDb.toFixed(2)} dB where it should lose at most ${h.toFixed(2)} dB. ${c}`]}function vn(t,e){if(t.method==="none")return null;Ho(t,e);let n=[];if(t.method==="iir"){if(t.auto)for(let c of _t(t.type)?[t.stop1,t.stop2]:[t.stop1])at(c,h=>h>0&&h<e/2,`Stop edges must lie between 0 and ${e/2} Hz`);else at(t.order,c=>Number.isInteger(c)&&c>=1&&c<=Q,`The order must be a whole number from 1 to ${Q}`);(t.auto||t.family==="cheby1"||t.family==="ellip")&&at(t.rp,c=>c>0,"The pass-band ripple must be a number of dB above 0"),(t.auto||t.family==="cheby2"||t.family==="ellip")&&at(t.rs,c=>c>0,"The stop attenuation must be a number of dB above 0");let{order:l}=t,d=Lt(t);if(t.auto){let c=_t(t.type)?[t.stop1,t.stop2]:t.stop1,h=Mn({family:t.family,type:t.type,passEdge:d,stopEdge:c,fs:e,rp:t.rp,rs:t.rs});if(!Number.isFinite(h.order))throw new Error("No order meets this: the pass-band ripple is too small to compute with. Ask for a larger one.");if(h.order>Q)throw new Error(`This specification needs order ${h.order}, above the limit of ${Q}. Widen the gap between pass and stop edges, or ask for less attenuation.`);({order:l,cutoff:d}=h)}let f=yn({family:t.family,type:t.type,cutoff:d,fs:e,order:l,rp:t.rp,rs:t.rs});return n.push(...Uo(f,t,d,e)),{kind:"iir",...f,order:l,notes:n,zeroPhase:!!t.removeDelay,label:`${Oo[t.family]} ${t.type}, order ${l}`}}let{numtaps:o,window:r,beta:s}=t,a=t.method==="firwin"&&t.auto;a?(ne(t,e),at(t.rs,l=>l>=8&&l<=200,"The stop attenuation must be between 8 and 200 dB"),{numtaps:o,beta:s}=Ke(t.rs,t.width,e),o=Math.max(3,o),r="kaiser"):t.method==="firwin"&&r==="kaiser"&&at(s,l=>l>=0&&l<=20,"The Kaiser beta must be between 0 and 20");let i=t.method==="remez"?Wo:Do;if(!Number.isInteger(o)||o<3||o>i)throw new Error(a?`This specification needs ${o} taps, above the limit of ${i}. Widen the transition.`:`The number of taps must be a whole number from 3 to ${i}`);if(o%2===0&&(t.type==="highpass"||t.type==="bandstop")&&(n.push(`Used ${o+1} taps: an even number cannot pass Nyquist.`),o+=1),t.method==="firwin")return{kind:"fir",taps:Ye({type:t.type,cutoff:Lt(t),fs:e,numtaps:o,window:r,beta:s}),notes:n,label:`${r} window ${t.type}, ${o} taps`};if(t.method==="remez"){let l=ne(t,e);if(!(t.stopWeight>=.001&&t.stopWeight<=1e3))throw new Error("The stop-band weight must be between 0.001 and 1000");let d=en({numtaps:o,fs:e,bands:l.map(([f,c])=>[f,c]),desired:l.map(f=>f[2]),weight:l.map(f=>f[2]?1:t.stopWeight)});if(!d.sound)throw new Error(`Parks-McClellan could not compute a sound ${o}-tap filter for this transition, usually because the ripple is too small for double precision. Use fewer taps or a narrower transition.`);return d.converged||n.push("The exchange did not converge; the filter may not be optimal. Try fewer taps."),{kind:"fir",taps:d.taps,notes:n,label:`Parks-McClellan ${t.type}, ${o} taps`}}throw new Error(`Unknown design method: ${t.method}`)}function An(t,e,{removeDelay:n=!1}={}){if(!t)return Float64Array.from(e);if(t.kind==="iir")return n?zt(t.sos,e):mt(t.sos,e);if(!n)return pt(t.taps,e);let o=Math.floor((t.taps.length-1)/2),r=new Float64Array(e.length+o);return r.set(e),pt(t.taps,r).slice(o)}var kn=t=>Object.is(t,-0)?"0":String(t),Fn=t=>{let e=Number(t.toPrecision(9)).toString();return`${/[.e]/.test(e)?e:`${e}.0`}f`};function En(t,e){let n={description:t.label,sampleRate:e};return t.kind==="fir"?n.taps=Array.from(t.taps):n.sos=t.sos,t.zeroPhase&&(n.runForwardsThenBackwards=!0),JSON.stringify(n,null,2)}function In(t,e){let n=`# ${t.label}, sample rate ${e} Hz
+import numpy as np
+from scipy import signal
+
+`;if(t.kind==="fir")return`${n}taps = np.array([
+${Array.from(t.taps,r=>`    ${kn(r)},`).join(`
+`)}
+])
+
+def apply(x):
+    return signal.lfilter(taps, 1.0, x)
+`;let o=t.sos.map(r=>`    [${r.map(kn).join(", ")}],`).join(`
+`);return`${n}# each row: b0, b1, b2, 1, a1, a2
+sos = np.array([
+${o}
+])
+
+def apply(x):
+    return signal.${t.zeroPhase?"sosfiltfilt":"sosfilt"}(sos, x)
+`}function Sn(t,e){let n=`/* ${t.label}, sample rate ${e} Hz.
+ * Call dsp_filter_reset() once, then dsp_filter_step() for every sample.`+(t.zeroPhase?`
+ * This code runs forwards only: removing the delay needs the whole recording. */
+`:` */
+`);if(t.kind==="fir"){let r=t.taps.length;return`${n}#define DSP_TAPS ${r}
+static const float dsp_taps[DSP_TAPS] = {
+${Array.from(t.taps,s=>`    ${Fn(s)},`).join(`
+`)}
+};
+static float dsp_history[DSP_TAPS];
+static int dsp_newest;
+
+static void dsp_filter_reset(void) {
+    for (int i = 0; i < DSP_TAPS; i++) dsp_history[i] = 0.0f;
+    dsp_newest = 0;
+}
+
+/* The history is a ring: dsp_newest moves instead of the samples. */
+static float dsp_filter_step(float x) {
+    float y = 0.0f;
+    int at;
+    dsp_newest = (dsp_newest + 1) % DSP_TAPS;
+    dsp_history[dsp_newest] = x;
+    at = dsp_newest;
+    for (int k = 0; k < DSP_TAPS; k++) {
+        y += dsp_taps[k] * dsp_history[at];
+        at = (at == 0) ? DSP_TAPS - 1 : at - 1;
+    }
+    return y;
+}
+`}let o=t.sos.map(([r,s,a,,i,l])=>`    {${[r,s,a,i,l].map(Fn).join(", ")}},`).join(`
+`);return`${n}/* Single precision. Very sharp or very low-frequency IIR filters may need double. */
+#define DSP_SECTIONS ${t.sos.length}
+static const float dsp_sos[DSP_SECTIONS][5] = {  /* b0, b1, b2, a1, a2 */
+${o}
+};
+static float dsp_state[DSP_SECTIONS][2];
+
+static void dsp_filter_reset(void) {
+    for (int i = 0; i < DSP_SECTIONS; i++) dsp_state[i][0] = dsp_state[i][1] = 0.0f;
+}
+
+/* Biquads in transposed direct form II. */
+static float dsp_filter_step(float x) {
+    for (int i = 0; i < DSP_SECTIONS; i++) {
+        const float *c = dsp_sos[i];
+        float y = c[0] * x + dsp_state[i][0];
+        dsp_state[i][0] = c[1] * x - c[3] * y + dsp_state[i][1];
+        dsp_state[i][1] = c[2] * x - c[4] * y;
+        x = y;
+    }
+    return x;
+}
+`}function j(t){let e=window.devicePixelRatio||1,n=t.clientWidth,o=t.clientHeight;t.width=Math.max(1,Math.round(n*e)),t.height=Math.max(1,Math.round(o*e));let r=t.getContext("2d");return r.setTransform(e,0,0,e,0,0),{ctx:r,width:n,height:o,ratio:e}}var S=t=>getComputedStyle(document.documentElement).getPropertyValue(t).trim();function it(t,e,n=5){if(!(e>t))return[t];let o=(e-t)/Math.max(1,n),r=10**Math.floor(Math.log10(o)),s=[1,2,2.5,5,10].find(i=>i*r>=o)*r,a=[];for(let i=Math.ceil(t/s)*s;i<=e+s*1e-9;i+=s)a.push(Math.abs(i)<s/1e6?0:i);return a}function Tn(t,e){let n=[];for(let o=Math.floor(Math.log10(t));o<=Math.log10(e);o++)for(let r of[1,2,5]){let s=r*10**o;s>=t&&s<=e&&n.push(s)}return n}var tt=t=>Math.abs(t)>=1e3?`${+(t/1e3).toFixed(2)}k`:String(+t.toPrecision(Math.abs(t)>=100||Math.abs(t)>=1?3:2));function X(t,e){let n=0,o=0;new ResizeObserver(()=>{(t.clientWidth!==n||t.clientHeight!==o)&&(n=t.clientWidth,o=t.clientHeight,e())}).observe(t),matchMedia("(prefers-color-scheme: dark)").addEventListener("change",e)}var I={left:46,right:10,top:8,bottom:32};function re(t,e){let n=0,o=t.length;for(;n<o;){let r=n+o>>1;t[r]<e?n=r+1:o=r}return n}function Dt(t,e){let n=document.createElement("canvas"),o=document.createElement("canvas");o.style.cssText="position:absolute;inset:0";let r=document.createElement("div");r.className="readout",r.hidden=!0,t.append(n,o,r),t.tabIndex=0,t.setAttribute("role","group"),t.setAttribute("aria-label",`${e}. Left and right arrow keys read values.`);let s=null,a=null,i=null;function l(){if(!s||!t.clientWidth)return;let{ctx:c,width:h,height:u}=j(n),g=h-I.left-I.right,p=u-I.top-I.bottom,{x:m,y:w}=s,b=m.log?Math.log10:v=>v,A=b(m.min),z=b(m.max),k=v=>I.left+(b(v)-A)/(z-A||1)*g,E=v=>I.top+p-(v-w.min)/(w.max-w.min||1)*p;a={px:k,py:E,unx:v=>{let C=A+(v-I.left)/g*(z-A);return m.log?10**C:C},w:g,h:p,width:h,height:u},c.clearRect(0,0,h,u),c.font="11px system-ui, sans-serif",c.lineWidth=1,c.strokeStyle=S("--grid"),c.fillStyle=S("--muted"),c.textAlign="right",c.textBaseline="middle";for(let v of it(w.min,w.max,Math.max(2,Math.floor(p/36))))c.beginPath(),c.moveTo(I.left,E(v)),c.lineTo(h-I.right,E(v)),c.stroke(),c.fillText(tt(v),I.left-6,E(v));c.textAlign="center",c.textBaseline="top";let Et=m.format??tt;for(let v of m.log?Tn(m.min,m.max):it(m.min,m.max,Math.max(2,Math.floor(g/70)))){c.beginPath(),c.moveTo(k(v),I.top),c.lineTo(k(v),I.top+p),c.stroke();let C=Et(v),W=c.measureText(C).width/2;c.fillText(C,Math.min(h-W-1,k(v)),I.top+p+4)}c.textAlign="right",c.fillText(m.label,h-I.right,I.top+p+18),c.save(),c.beginPath(),c.rect(I.left,I.top-2,g,p+4),c.clip(),c.setLineDash([4,4]),c.strokeStyle=S("--muted");for(let v of s.markers??[])c.beginPath(),c.moveTo(k(v),I.top),c.lineTo(k(v),I.top+p),c.stroke();c.setLineDash([]),s.series.forEach(v=>{let C=S(v.colour);c.strokeStyle=C,c.fillStyle=C,c.lineWidth=v.width??1.8,c.lineJoin="round";let W=Math.max(0,re(v.x,m.min)-1),R=Math.min(v.x.length,re(v.x,m.max)+1);if(s.stems){for(let F=W;F<R;F++)Number.isFinite(v.y[F])&&(c.beginPath(),c.moveTo(k(v.x[F]),E(0)),c.lineTo(k(v.x[F]),E(v.y[F])),c.stroke(),c.beginPath(),c.arc(k(v.x[F]),E(v.y[F]),R-W>80?1.5:3,0,7),c.fill());return}if(c.beginPath(),R-W>2*g){let F=null,T=1/0,Y=-1/0,It=()=>{F===null||T>Y||(c.lineTo(F+.5,E(Y)),c.lineTo(F+.5,E(T)))};for(let O=W;O<R;O++){let St=Math.floor(k(v.x[O]));St!==F&&(It(),F=St,T=1/0,Y=-1/0),v.y[O]<T&&(T=v.y[O]),v.y[O]>Y&&(Y=v.y[O])}It(),c.lineWidth=1}else{let F=!1;for(let T=W;T<R;T++){if(!Number.isFinite(v.y[T])){F=!1;continue}F?c.lineTo(k(v.x[T]),E(v.y[T])):c.moveTo(k(v.x[T]),E(v.y[T])),F=!0}}c.stroke()}),c.restore(),d()}function d(){if(!a)return;let{ctx:c}=j(o);if(r.hidden=!0,i===null||!s)return;let h=a.px(i);if(h<I.left-.5||h>a.width-I.right+.5)return;c.strokeStyle=S("--muted"),c.beginPath(),c.moveTo(h,I.top),c.lineTo(h,I.top+a.h),c.stroke(),r.replaceChildren();let u=document.createElement("div");u.textContent=`${(s.x.format??tt)(i)} ${s.x.unit??""}`,r.append(u);for(let p of s.series){let m=re(p.x,i);if(m>0&&(m===p.x.length||i-p.x[m-1]<p.x[m]-i)&&m--,m>=p.x.length)continue;let w=document.createElement("div"),b=document.createElement("i");b.style.background=S(p.colour);let A=document.createElement("strong");A.textContent=Number.isFinite(p.y[m])?p.y[m].toFixed(s.y.digits??2):"undefined",w.append(b,A,document.createTextNode(p.name)),r.append(w)}r.hidden=!1;let g=h>a.width/2;r.style.left=g?"":`${h+10}px`,r.style.right=g?`${a.width-h+10}px`:""}let f=c=>{if(!a)return;let h=c.clientX-o.getBoundingClientRect().left;i=Math.min(s.x.max,Math.max(s.x.min,a.unx(h))),d()};return o.addEventListener("pointermove",f),o.addEventListener("pointerdown",f),o.addEventListener("pointerleave",c=>{c.pointerType==="mouse"&&(i=null,d())}),t.addEventListener("blur",()=>{i=null,d()}),t.addEventListener("keydown",c=>{if(!(!a||!["ArrowLeft","ArrowRight","Escape"].includes(c.key))){if(c.preventDefault(),c.key==="Escape")i=null;else{let h=i===null?I.left+a.w/2:a.px(i),u=(c.shiftKey?20:2)*(c.key==="ArrowLeft"?-1:1);i=Math.min(s.x.max,Math.max(s.x.min,a.unx(h+u)))}d()}}),X(t,l),{draw(c){s=c,l()}}}var P={left:46,right:10,top:4,bottom:18},bt=-90;function Vo(){let t=[0,1,2,3,4,5].map(e=>{let n=S(`--ramp-${e}`).replace("#","");return[0,2,4].map(o=>parseInt(n.slice(o,o+2),16))});return Array.from({length:256},(e,n)=>{let o=n/255*(t.length-1),r=Math.min(t.length-2,Math.floor(o));return t[r].map((s,a)=>Math.round(s+(o-r)*(t[r+1][a]-s)))})}function se(t,e){let n=document.createElement("canvas"),o=document.createElement("div");o.className="readout",o.hidden=!0,t.append(n,o),n.setAttribute("role","img"),n.setAttribute("aria-label",e);let r=null,s=null;function a(){if(!r||!t.clientWidth)return;let{ctx:l,width:d,height:f,ratio:c}=j(n),{gram:h,duration:u,fs:g}=r,p=d-P.left-P.right,m=f-P.top-P.bottom;s={w:p,h:m};let w=Math.max(1,Math.round(p*c)),b=Math.max(1,Math.round(m*c)),A=l.createImageData(w,b),z=Vo(),{frames:k,bins:E}=h,rt=new Float32Array(E),Et=h.step;for(let v=0;v<w;v++){let C=Math.min(k-1,Math.floor(v/w*u/Et)),W=Math.min(k-1,Math.max(C,Math.ceil((v+1)/w*u/Et)-1));rt.fill(0);for(let R=C;R<=W;R++)for(let F=0;F<E;F++){let T=h.data[R*E+F];T>rt[F]&&(rt[F]=T)}for(let R=0;R<b;R++){let F=Math.round((b-1-R)/Math.max(1,b-1)*(E-1)),T=rt[F]>0?20*Math.log10(rt[F]):bt,Y=Math.max(0,Math.min(255,Math.round((T-bt)/-bt*255))),[It,O,St]=z[Y],Tt=4*(R*w+v);A.data[Tt]=It,A.data[Tt+1]=O,A.data[Tt+2]=St,A.data[Tt+3]=255}}l.putImageData(A,Math.round(P.left*c),Math.round(P.top*c)),l.fillStyle=S("--muted"),l.strokeStyle=S("--rule"),l.strokeRect(P.left,P.top,p,m),l.font="11px system-ui, sans-serif",l.textAlign="right",l.textBaseline="middle";for(let v of it(0,g/2,4))l.fillText(tt(v),P.left-6,Math.max(P.top+6,P.top+m-v/(g/2)*m));l.textBaseline="top",l.textAlign="center";for(let v of it(0,u,Math.max(2,Math.floor(p/80)))){let C=P.left+v/u*p;l.fillText(`${tt(v)}${C>d-24?"":" s"}`,Math.min(d-P.right-4,C),P.top+m+4)}}let i=l=>{if(!r||!s)return;let d=n.getBoundingClientRect(),f=(l.clientX-d.left-P.left)/s.w,c=1-(l.clientY-d.top-P.top)/s.h;if(o.hidden=f<0||f>1||c<0||c>1,o.hidden)return;let{gram:h,duration:u,fs:g}=r,p=Math.min(h.frames-1,Math.floor(f*u/h.step)),m=Math.round(c*(h.bins-1)),w=h.data[p*h.bins+m],b=w>0?Math.max(bt,20*Math.log10(w)):bt;o.textContent=`${(f*u).toFixed(2)} s, ${Math.round(c*g/2)} Hz: ${b.toFixed(1)} dB`,o.style.left=f<.5?`${P.left+f*s.w+10}px`:"",o.style.right=f<.5?"":`${P.right+(1-f)*s.w+10}px`};return n.addEventListener("pointermove",i),n.addEventListener("pointerdown",i),n.addEventListener("pointerleave",l=>{l.pointerType==="mouse"&&(o.hidden=!0)}),X(t,a),{draw(l){r=l,o.hidden=!0,a()}}}function Pn(t){let e=document.createElement("canvas");e.setAttribute("role","img"),t.append(e);let n={z:[],p:[]};function o(){if(!t.clientWidth)return;let{ctx:r,width:s,height:a}=j(e);r.clearRect(0,0,s,a);let i=[...n.z,...n.p].map(p=>Math.max(Math.abs(p.re),Math.abs(p.im))),l=Math.min(2,Math.max(1.15,...i.map(p=>p*1.08))),d=Math.min(s,a)/2/l,f=p=>s/2+p*d,c=p=>a/2-p*d;r.strokeStyle=S("--grid"),r.beginPath(),r.moveTo(f(-l),c(0)),r.lineTo(f(l),c(0)),r.moveTo(f(0),c(-l)),r.lineTo(f(0),c(l)),r.stroke(),r.strokeStyle=S("--muted"),r.beginPath(),r.arc(f(0),c(0),d,0,2*Math.PI),r.stroke(),r.strokeStyle=S("--ink"),r.lineWidth=1.5;let h=0,u=p=>{let m=Math.abs(f(p.re)-s/2)<s/2&&Math.abs(c(p.im)-a/2)<a/2;return m||h++,m},g=[];for(let p of n.z.filter(u)){let m=g.find(w=>Math.hypot(w.re-p.re,w.im-p.im)<.02);m?m.count++:g.push({...p,count:1})}r.font="11px system-ui, sans-serif",r.fillStyle=S("--muted");for(let p of g)r.beginPath(),r.arc(f(p.re),c(p.im),3.5,0,2*Math.PI),r.stroke(),p.count>1&&r.fillText(String(p.count),f(p.re)+5,c(p.im)-5);for(let p of n.p.filter(u))r.beginPath(),r.moveTo(f(p.re)-4,c(p.im)-4),r.lineTo(f(p.re)+4,c(p.im)+4),r.moveTo(f(p.re)+4,c(p.im)-4),r.lineTo(f(p.re)-4,c(p.im)+4),r.stroke();r.fillStyle=S("--muted"),r.font="11px system-ui, sans-serif",h&&r.fillText(`${h} zeros outside the view`,4,a-4),n.note&&r.fillText(n.note,4,12),e.setAttribute("aria-label",`Pole-zero plot: ${n.p.length} poles, ${n.z.length} zeros`)}return X(t,o),{draw(r){n=r,o()}}}var et=null,lt=null,nt=null;async function ae(){return et||(et=new AudioContext,lt=et.createGain(),lt.connect(et.destination)),et.state==="suspended"&&await et.resume(),et}var $n=.4;function ie(t){$n=t,lt&&(lt.gain.value=t)}function xt(){if(!nt)return;let{source:t,done:e}=nt;nt=null,t.onended=null,t.stop(),e()}function qn(t){nt&&(nt.source.loop=t)}async function zn(t,e,{loop:n=!1,done:o=()=>{}}={}){let r=await ae();xt();let s=r.createBuffer(1,t.length,e),a=s.getChannelData(0);a.set(t);let i=Math.min(Math.floor(e*.005),t.length>>1);for(let d=0;d<i;d++)a[d]*=d/i,a[t.length-1-d]*=d/i;let l=r.createBufferSource();l.buffer=s,l.loop=n,l.connect(lt),lt.gain.value=$n,l.onended=()=>{nt=null,o()},nt={source:l,done:o},l.start()}async function Nn({maxSeconds:t=20,onLevel:e=()=>{},onFull:n=()=>{}}={}){if(!navigator.mediaDevices?.getUserMedia)throw new Error("This browser only allows recording on https or localhost");let o=await ae(),r=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:!1,noiseSuppression:!1,autoGainControl:!1,channelCount:1}}),s=()=>r.getTracks().forEach(a=>a.stop());try{await o.audioWorklet.addModule("data:text/javascript;base64,Ly8gUnVucyBvbiB0aGUgYXVkaW8gdGhyZWFkOiBwYXNzZXMgZWFjaCBibG9jayBvZiBtaWNyb3Bob25lIHNhbXBsZXMgdG8gdGhlIHBhZ2UuCmNsYXNzIFJlY29yZGVyIGV4dGVuZHMgQXVkaW9Xb3JrbGV0UHJvY2Vzc29yIHsKICBwcm9jZXNzKGlucHV0cykgewogICAgY29uc3QgY2hhbm5lbCA9IGlucHV0c1swXT8uWzBdOwogICAgaWYgKGNoYW5uZWwpIHRoaXMucG9ydC5wb3N0TWVzc2FnZShjaGFubmVsLnNsaWNlKDApKTsKICAgIHJldHVybiB0cnVlOwogIH0KfQpyZWdpc3RlclByb2Nlc3NvcignZHNwLXJlY29yZGVyJywgUmVjb3JkZXIpOwo=");let a=o.createMediaStreamSource(r),i=new AudioWorkletNode(o,"dsp-recorder"),l=o.createGain();l.gain.value=0,a.connect(i).connect(l).connect(o.destination);let d=[],f=Math.floor(t*o.sampleRate),c=0;return i.port.onmessage=({data:h})=>{if(c>=f)return;d.push(h),c+=h.length;let u=0;for(let g of h)u=Math.max(u,Math.abs(g));e(u),c>=f&&n()},{stop(){i.port.onmessage=null,a.disconnect(),i.disconnect(),l.disconnect(),s();let h=new Float64Array(Math.min(c,f)),u=0;for(let g of d){let p=g.subarray(0,h.length-u);h.set(p,u),u+=p.length}return{samples:h,fs:o.sampleRate}}}}catch(a){throw s(),a}}async function Cn(t){let n=await(await ae()).decodeAudioData(t);return{samples:Float64Array.from(n.getChannelData(0)),fs:n.sampleRate}}var Z=(t,e,n,o,r,s,a,i=.02)=>({id:t,name:e,lesson:n,fs:o,duration:r,parts:s,filter:{...bn(),removeDelay:!1,...a},span:i}),ot=(t,e)=>({type:"sine",freq:t,amp:e}),G=[Z("tones","Two tones and a little noise","A 300 Hz tone you want and a 2500 Hz tone you do not. Play both sides, then raise the order and watch the second peak sink further.",8e3,2,[ot(300,.5),ot(2500,.3),{type:"white",amp:.02}],{method:"iir",family:"butter",f1:1e3,order:6}),Z("hum","Mains hum under a melody","Vietnam\u2019s mains runs at 50 Hz, and hum brings harmonics with it. A sharp highpass below the lowest note removes the 50 and 150 Hz here. Hum higher up, among the notes, would need narrow bandstop filters instead.",8e3,6,[{type:"melody",amp:.4},ot(50,.3),ot(150,.12)],{method:"iir",family:"ellip",type:"highpass",f1:210,order:6,rp:.5,rs:60},.1),Z("noise","A tone buried in noise","You can hardly hear the 600 Hz tone. A narrow bandpass lets through only the noise near it. Narrow the band and listen again; with 501 taps it cannot get much narrower than 20 Hz.",8e3,3,[ot(600,.12),{type:"white",amp:.25}],{method:"firwin",type:"bandpass",f1:560,f2:640,numtaps:501}),Z("chirp","A sweep through a lowpass","The frequency climbs steadily. In the lower spectrogram the line fades out where the filter\u2019s stop band begins.",8e3,4,[{type:"chirp",freq:50,freq2:3900,amp:.6}],{method:"iir",family:"ellip",f1:1500,order:6,rp:.5,rs:60},0),Z("sharp","Two tones close together","Tones at 900 and 1200 Hz. Compare the four families at the same order: which one separates them best, and what does it cost in group delay? The cutoff means the half-power point for Butterworth, the end of the pass-band ripple for Chebyshev I and elliptic, and the start of the stop band for Chebyshev II.",8e3,2,[ot(900,.4),ot(1200,.4)],{method:"iir",family:"ellip",f1:1e3,order:5,rp:.5,rs:50}),Z("delay","Delay and phase","A linear-phase FIR filter delays every frequency equally, so the square wave is late but keeps its shape. Switch to an elliptic IIR filter and compare.",8e3,2,[{type:"square",freq:125,amp:.5}],{method:"firwin",f1:1500,numtaps:101}),Z("clicks","Clicks make a filter ring","A click contains every frequency, so what comes out is the filter\u2019s impulse response. A narrow band rings for longer.",8e3,1.5,[{type:"impulse",amp:1,at:.01},{type:"impulse",amp:1,at:.6}],{method:"iir",family:"cheby1",type:"bandpass",f1:950,f2:1050,order:3,rp:1},.1),Z("alias","Aliasing","A square wave sampled without band-limiting. The harmonics above 4000 Hz fold back as false tones. Untick \u201Caliased\u201D and listen to the difference.",8e3,2,[{type:"square",freq:1100,amp:.4,aliased:!0}],{method:"none"})];var y=t=>document.getElementById(t),ct=y("filterForm"),le=20,Rn=3e3,Bn=192e3,M={parts:[],tab:"make",filterSettings:null,designed:null,playing:null,x:new Float64Array(0),y:new Float64Array(0),fs:8e3,name:"",filter:null,filterRate:0},D={wave:Dt(y("wave"),"Waveform of input and filtered signal"),spectrum:Dt(y("spectrum"),"Spectrum of input and filtered signal"),response:Dt(y("response"),"Filter response"),gramIn:se(y("gramIn"),"Spectrogram of the input"),gramOut:se(y("gramOut"),"Spectrogram of the filtered signal"),poles:Pn(y("polezero"))},Xo=t=>`${t.toLocaleString("en-US").replace(/,/g," ")} Hz`,ft=t=>t.reduce((e,n)=>Math.max(e,Math.abs(n)),0),_n=t=>Math.sqrt(t.reduce((e,n)=>e+n*n,0)/(t.length||1)),kt=(t,e,n)=>Math.min(n,Math.max(e,t)),Zo=[["sine","Sine"],["square","Square"],["sawtooth","Sawtooth"],["triangle","Triangle"],["chirp","Sweep (chirp)"],["melody","Melody"],["white","White noise"],["pink","Pink noise"],["impulse","Click (impulse)"]],Ln=["sine","square","sawtooth","triangle","chirp"];function vt(t,e){let n=document.createElement("label");return n.append(t,e),n}function Wt(t,e,n){let o=document.createElement("input");return Object.assign(o,{type:"number",value:t,...e}),o.addEventListener("input",()=>{Number.isFinite(o.valueAsNumber)&&n(o.valueAsNumber)}),o.addEventListener("change",()=>{let r=n.used?.();r!==void 0&&(o.value=r)}),o}function Ot(){y("parts").replaceChildren(...M.parts.map((t,e)=>{let n=document.createElement("li"),o=document.createElement("select");o.append(...Zo.map(([i,l])=>new Option(l,i,!1,i===t.type))),o.addEventListener("change",()=>{t.type=o.value,Ln.includes(t.type)&&(t.freq??=440),t.type==="chirp"&&(t.freq2??=M.fs*.45),Ot(),ht()}),n.append(vt(`Part ${e+1}`,o));let r=document.createElement("div");r.className="row";let s=i=>{let l=d=>{t[i]=d,ht()};return l.used=()=>t[i],l};Ln.includes(t.type)&&r.append(vt(t.type==="chirp"?"From (Hz)":"Frequency (Hz)",Wt(t.freq,{min:0,step:10},s("freq")))),t.type==="chirp"&&r.append(vt("To (Hz)",Wt(t.freq2,{min:0,step:10},s("freq2")))),t.type==="impulse"&&r.append(vt("At (s)",Wt(t.at??0,{min:0,step:.1},s("at"))));let a=i=>s("amp")(kt(i,0,1));if(a.used=()=>t.amp,r.append(vt("Amplitude",Wt(t.amp,{min:0,max:1,step:.05},a))),n.append(r),["square","sawtooth","triangle"].includes(t.type)){let i=document.createElement("input");i.type="checkbox",i.checked=!!t.aliased,i.addEventListener("change",()=>{t.aliased=i.checked,ht()});let l=document.createElement("label");l.className="check",l.append(i,"Aliased (sample the ideal shape)"),n.append(l)}if(M.parts.length>1){let i=document.createElement("button");i.type="button",i.className="remove quiet",i.textContent=`Remove part ${e+1}`,i.addEventListener("click",()=>{M.parts.splice(e,1),Ot(),ht()}),n.append(i)}return n})),y("addPart").disabled=M.parts.length>=6}function Ft(){let t=Number(y("fs").value),e=kt(y("duration").valueAsNumber||2,.05,10),n=be(M.parts,{fs:t,duration:e}),o=M.parts.length;de(n,t,`${o} part${o>1?"s":""}`)}function de(t,e,n){e===M.fs&&t.length===M.x.length&&t.every((r,s)=>r===M.x[s])||xt(),Object.assign(M,{x:t,fs:e,name:n}),On()}var Go={checkbox:t=>t.checked,number:t=>t.valueAsNumber};function Wn(t){let e=M.filterSettings;for(let s of ct.elements)!s.name||s===t||(s.type==="checkbox"?s.checked=!!e[s.name]:s.value=Number.isNaN(e[s.name])?"":e[s.name]);for(let s of ct.querySelectorAll("[data-show]")){let[a,i]=s.dataset.show.split(":");s.hidden=!i.split(",").includes(String(e[a]))}let n={rp:["cheby1","ellip"],rs:["cheby2","ellip"]};for(let s of ct.querySelectorAll("[data-ripple]"))s.hidden=!(e.auto||n[s.dataset.ripple].includes(e.family));let o=e.type==="bandpass"||e.type==="bandstop",r=e.method==="iir"&&e.auto?"pass edge":"cutoff";ct.querySelector('[data-label="f1"]').textContent=o?`Lower ${r}`:r[0].toUpperCase()+r.slice(1)}ct.addEventListener("input",t=>{let e=t.target;e.name&&(M.filterSettings[e.name]=(Go[e.type]??(n=>n.value))(e),e.name==="type"&&Dn(),e.name==="auto"&&Dn(),Wn(e),rr())});ct.addEventListener("submit",t=>t.preventDefault());function Dn(){let t=M.filterSettings,e=M.fs/2;if((t.type==="bandpass"||t.type==="bandstop")&&!(t.f2>t.f1)&&(t.f2=Math.round(Math.min(e*.9,t.f1*2))),{lowpass:t.stop1>t.f1,highpass:t.stop1<t.f1,bandpass:t.stop1<t.f1&&t.stop2>t.f2,bandstop:t.stop1>t.f1&&t.stop2<t.f2&&t.stop1<t.stop2}[t.type])return;let r=Math.round;[t.stop1,t.stop2]={lowpass:[r(Math.min(e*.95,t.f1*1.4)),t.stop2],highpass:[r(t.f1*.6),t.stop2],bandpass:[r(t.f1*.7),r(Math.min(e*.95,t.f2*1.3))],bandstop:[r(t.f1+(t.f2-t.f1)*.25),r(t.f2-(t.f2-t.f1)*.25)]}[t.type]}function On(){let t=M.filterSettings,e="";try{M.filter=vn(t,M.fs),M.filterRate=M.fs,M.designed={...t}}catch(o){e=o.message,M.filterRate!==M.fs&&(M.filter=null),M.filter?.kind==="iir"&&(M.filter={...M.filter,zeroPhase:t.removeDelay}),M.filter&&(M.designed={...M.designed,removeDelay:t.removeDelay}),e+=M.filter?" The plots still show the last filter that worked.":" No filter is applied."}y("filterError").textContent=e,y("filterNotes").textContent=M.filter?.notes.join(" ")??"",y("playNote").textContent="";let n=M.y;M.y=An(M.filter,M.x,{removeDelay:M.designed?.removeDelay}),M.y.every(Number.isFinite)||(M.y=new Float64Array(M.x.length),y("filterError").textContent="This filter is numerically unstable at these settings. Lower the order."),or(),M.playing==="y"&&(n.length!==M.y.length||n.some((o,r)=>o!==M.y[r]))&&pe("y")}function Hn(){let{x:t,y:e,fs:n}=M,o=t.length/n,r=Number(y("span").value),s=r&&r<o?r:o,a=(o-s)*(Number(y("position").value)/1e3);y("position").disabled=s===o;let i=Float64Array.from({length:t.length},(d,f)=>f/n),l=Math.max(.05,ft(t),ft(e))*1.08;D.wave.draw({series:[{x:i,y:t,colour:"--input",name:"Input",width:2.2},{x:i,y:e,colour:"--output",name:"Filtered",width:1.5}],x:{min:a,max:a+s,label:"seconds",unit:"s",format:d=>String(+d.toFixed(4))},y:{min:-l,max:l,digits:3}})}function Yo(){let t={segment:Number(y("specSize").value),window:y("specWindow").value};return{input:Ut(M.x,M.fs,t),output:Ut(M.y,M.fs,t)}}function Un(){let{input:t,output:e}=Yo(),n=qt(t.amp,-180),o=qt(e.amp,-180),r=Math.max(0,...n,...o),s=y("logFreq").checked;D.spectrum.draw({series:[{x:t.freq,y:n,colour:"--input",name:"Input",width:2},{x:e.freq,y:o,colour:"--output",name:"Filtered",width:1.4}],x:{min:s?Math.max(10,t.freq[1]):0,max:M.fs/2,log:s,label:"Hz",unit:"Hz"},y:{min:-120,max:Math.ceil((r+3)/10)*10,digits:1}}),Ko(t,n,o)}function Ko(t,e,n){let o=Math.max(...e),r=[];for(let i=1;i<e.length-1;i++)e[i]>e[i-1]&&e[i]>=e[i+1]&&e[i]>Math.max(o-50,-80)&&r.push(i);r.sort((i,l)=>e[l]-e[i]);let s=[];for(let i of r)if(s.every(l=>Math.abs(l-i)>4)&&s.push(i),s.length===6)break;s.sort((i,l)=>i-l);let a=s.map(i=>{let l={freq:t.freq.subarray(i-1,i+2),amp:t.amp.subarray(i-1,i+2)},{freq:d}=Ae(l,1),f=document.createElement("tr"),c=n[i]-e[i];for(let h of[d.toFixed(1),e[i].toFixed(1),n[i].toFixed(1),`${c>0?"+":""}${c.toFixed(1)}`]){let u=document.createElement("td");u.textContent=h,f.append(u)}return f});y("peaks").tBodies[0].replaceChildren(...a)}function Vn(){let t=Number(y("frame").value),e=M.x.length/M.fs;for(let[n,o]of[[D.gramIn,M.x],[D.gramOut,M.y]])n.draw({gram:ke(o,M.fs,{size:t,maxColumns:1500}),duration:e,fs:M.fs})}function Jo(t){if(t.taps)return t.taps.length+10;let e=Math.max(...t.zpk.p.map(n=>Math.hypot(n.re,n.im)));return kt(Math.ceil(Math.log(.001)/Math.log(e||.5)),30,3e3)}function ce(){let t=M.designed;return M.filter?t.type==="bandpass"||t.type==="bandstop"?[t.f1,t.f2]:[t.f1]:[]}function Qo(){let{filter:t,fs:e}=M,n=y("precision").value,o=!!t?.sos&&y("direct").checked;y("directRow").hidden=!t?.sos;let r=y("precisionNote");if(r.hidden=!t||!n&&!o,r.hidden)return null;let s=o?{direct:Ue(t.sos),zeroPhase:t.zeroPhase}:t;n&&(s=Gt(s,n==="float32"?n:Number(n)));let a=n?`Rounded to ${n==="float32"?"float32":`${n}-bit fixed point`}${o?", as one polynomial":""}`:"As one polynomial",i=je(s),l=" Only this plot uses them; the sound and the exported code keep full precision.";if(!Xe(s))return r.textContent=`${a}: unstable. A pole is on or outside the unit circle (radius ${i.toFixed(4)}), so this filter would not work.${l}`,null;let d=Ze(t,s,e),f=d<.001?"less than 0.001":d>60?"more than 60":`up to ${d.toFixed(3)}`;return r.textContent=`${a}: gain moves by ${f} dB where it is above \u221260 dB${s.taps?"":`; outermost pole at radius ${i.toFixed(4)}`}.${l}`,s}function jn(){let{filter:t,fs:e}=M,n=y("view").value,o=Qo();if(y("roundedLegend").hidden=!o,!t){D.response.draw({series:[],x:{min:0,max:e/2,label:"Hz"},y:{min:-100,max:10}});return}let r=(c,h,u)=>({x:c,y:h,colour:"--output",name:u,width:1.8}),s=(c,h)=>({x:c,y:h,colour:"--ink",name:"Rounded",width:1});if(n==="impulse"||n==="step"){let c=Jo(t),h=n==="impulse"?Le:De,u=h(t,c),g=o?h(o,c):[],p=t.zeroPhase?-Math.floor((c-1)/2):0,m=Float64Array.from({length:c},(z,k)=>k+p),w=Math.min(0,...u,...g),b=Math.max(0,...u,...g),A=(b-w||1)*.08;D.response.draw({series:[r(m,u,n==="impulse"?"h[n]":"step"),...o?[s(m,g)]:[]],stems:!o&&c<=220,x:{min:p-.5,max:p+c-.5,label:"sample"},y:{min:w-A,max:b+A,digits:4}});return}let a=J([t,o],e),i=c=>{if(n==="delay")return Be(c,a,e);let h=H(c,a,e);if(n==="magnitude")return qt(h.re.map((p,m)=>Math.hypot(p,h.im[m])),-200);let u=0,g=0;return a.map((p,m)=>{let w=Math.atan2(h.im[m],h.re[m]);return m&&w+u-g>Math.PI&&(u-=2*Math.PI),m&&w+u-g<-Math.PI&&(u+=2*Math.PI),g=w+u,g*180/Math.PI})},l=i(t),d;if(n==="delay"){let c=Array.from(l).filter(Number.isFinite).sort((g,p)=>g-p),h=c[Math.floor(c.length*.01)]??0,u=c[Math.floor(c.length*.99)]??1;d={min:Math.min(0,h*1.15),max:Math.max(1,u*1.15),digits:2}}else if(n==="phase")d={min:Math.min(...l)-10,max:Math.max(...l)+10,digits:1};else{let c=M.designed.rs||40;d={min:-Math.max(80,Math.ceil((c+30)/20)*20),max:Math.max(5,...l)+3,digits:2}}let f=n==="delay"?"samples":n==="phase"?"degrees":"dB";D.response.draw({series:[r(a,l,f),...o?[s(a,i(o))]:[]],markers:ce(),x:{min:0,max:e/2,label:"Hz",unit:"Hz"},y:d})}function tr(){let{filter:t}=M;if(!t)return D.poles.draw({z:[],p:[]});if(t.zpk)return D.poles.draw(t.zpk);if(t.taps.length>201)return D.poles.draw({z:[],p:[],note:"Zeros are not drawn above 201 taps"});let e=Oe(t.taps);return D.poles.draw({z:e,p:[{re:0,im:0}]})}function er(){let{filter:t,fs:e,designed:n}=M;if(!t)return"";let o=xn(n,e);if(o){let a=oe(t,e,o);return`Measured: the pass band loses at most ${a.passLossDb.toFixed(3)} dB, and the stop band is at least ${a.stopAttenuationDb.toFixed(1)} dB down.`}let r=H(t,ce(),e);return`Measured gain: ${ce().map((a,i)=>`${(20*Math.log10(Math.hypot(r.re[i],r.im[i]))).toFixed(2)} dB at ${a} Hz`).join(" and ")}.`}function ue(){let{filter:t,fs:e}=M;return t?{c:Sn,python:In,json:En}[y("exportFormat").value](t,e):"No filter is applied."}function Xn(){let t=y("mini");if(!t.clientWidth)return;let{ctx:e,width:n,height:o}=j(t);e.clearRect(0,0,n,o),e.strokeStyle=S("--rule"),e.beginPath(),e.moveTo(0,o-.5),e.lineTo(n,o-.5),e.stroke();let r=J([M.filter],M.fs),s=M.filter?H(M.filter,r,M.fs):null,a=Math.max(2,Math.round(n)),i=new Array(a).fill(1/0),l=new Array(a).fill(-1/0);r.forEach((f,c)=>{let h=Math.min(a-1,Math.floor(f/(M.fs/2)*a)),u=s?Math.hypot(s.re[c],s.im[c]):1,g=kt(20*Math.log10(u||1e-9),-60,3);i[h]=Math.min(i[h],g),l[h]=Math.max(l[h],g)});let d=f=>2+(3-f)/63*(o-3);e.strokeStyle=S("--ink"),e.lineWidth=1.5,e.beginPath();for(let f=0;f<a;f++)l[f]>=i[f]&&(f?e.lineTo(f,d(l[f])):e.moveTo(f,d(l[f])),i[f]<l[f]&&e.lineTo(f,d(i[f])));e.stroke()}X(y("mini"),Xn);function nr(){let{x:t,y:e,fs:n,filter:o,designed:r,name:s}=M;y("inputSummary").textContent=`${s}: ${(t.length/n).toFixed(2)} s at ${Xo(n)}, peak ${ft(t).toFixed(2)}`;let a="No filter: the output is the input.";if(o){let f="";if(o.kind==="fir"){let c=(o.taps.length-1)/2;f=r.removeDelay?", delay removed":`, delay ${c} samples (${(1e3*c/n).toFixed(1)} ms)`}else r.removeDelay&&(f=", run forwards and backwards");a=`${o.label}${f}`}y("filterSummary").textContent=a;let i=_n(t),l=_n(e),d=i>0&&l>0?20*Math.log10(l/i):null;y("outputSummary").textContent=`peak ${ft(e).toFixed(2)}`+(d===null?"":`, level ${d>0?"+":""}${d.toFixed(1)} dB against the input`)}function or(){nr(),Xn(),Hn(),Un(),Vn(),jn(),tr(),y("measured").textContent=er(),y("coefficients").textContent=ue()}var Zn=(t,e)=>{let n;return()=>{clearTimeout(n),n=setTimeout(t,e)}},ht=Zn(Ft,150),rr=Zn(On,150);function Gn(){let t=Math.max(ft(M.x),ft(M.y));return t>.98?.98/t:1}var Yn=(t,e)=>e===1?t:t.map(n=>n*e),Kn=t=>{y("playNote").textContent=t<1?`Both signals are turned down by ${(-20*Math.log10(t)).toFixed(1)} dB to avoid clipping.`:""};async function pe(t){let e=Gn();Kn(e);try{await zn(Yn(M[t],e),M.fs,{loop:y("loop").checked,done:()=>{M.playing=null,y("stop").disabled=!0}}),M.playing=t,y("stop").disabled=!1}catch(n){y("playNote").textContent=`Could not play: ${n.message}`}}function Jn(t,e){let n=Gn();Kn(n);let o=new Blob([Ee(Yn(M[t],n),M.fs)],{type:"audio/wav"}),r=document.createElement("a");r.href=URL.createObjectURL(o),r.download=e,r.click(),setTimeout(()=>URL.revokeObjectURL(r.href),1e3)}y("playIn").addEventListener("click",()=>pe("x"));y("playOut").addEventListener("click",()=>pe("y"));y("stop").addEventListener("click",()=>xt());y("saveIn").addEventListener("click",()=>Jn("x","input.wav"));y("saveOut").addEventListener("click",()=>Jn("y","filtered.wav"));y("volume").addEventListener("input",t=>ie(t.target.value/100));y("loop").addEventListener("change",t=>qn(t.target.checked));ie(y("volume").value/100);var At=null,he=0;async function fe(){if(he++,!At)return;let t=At;At=null,y("record").textContent="Start recording",y("level").value=0;let{samples:e,fs:n}=t.stop();if(e.length<32){y("recordNote").textContent="Nothing was recorded.";return}y("recordNote").textContent=`Recorded ${(e.length/n).toFixed(1)} s.`,de(e,n,"Recording")}y("record").addEventListener("click",async()=>{if(At)return fe();y("record").disabled=!0,xt();let t=++he;try{let e=await Nn({maxSeconds:le,onLevel:n=>{y("level").value=n},onFull:fe});t!==he?e.stop():(At=e,y("record").textContent="Stop recording",y("recordNote").textContent="Recording\u2026")}catch(e){y("recordNote").textContent=e.name==="NotAllowedError"?"Microphone access was refused. Allow it in the browser\u2019s site settings and try again.":`Could not record: ${e.message}`}y("record").disabled=!1});y("file").addEventListener("change",async()=>{let t=y("file").files[0];if(t){y("fileNote").textContent="Reading\u2026";try{if(t.size>5e7)throw new Error("The file is larger than 50 MB");let e=await t.arrayBuffer(),n,o;if(new TextDecoder().decode(e.slice(0,4))==="RIFF"){let i=Fe(e);[n,o]=[i.channels[0],i.sampleRate]}else({samples:n,fs:o}=await Cn(e));if(o<Rn||o>Bn)throw new Error(`Sample rates from ${Rn} to ${Bn} Hz are supported`);if(n.length<2)throw new Error("The file holds no audio");let s=Math.floor(le*o),a=n.length>s;de(a?n.slice(0,s):n,o,t.name),y("fileNote").textContent=`Loaded ${t.name} (first channel${a?`, first ${le} s`:""}).`}catch(e){y("fileNote").textContent=`Could not open this file: ${e.message||"the browser cannot decode it"}.`}y("file").value=""}});for(let t of document.querySelectorAll("[data-tab]"))t.addEventListener("click",()=>{M.tab=t.dataset.tab,M.tab!=="record"&&fe();for(let e of document.querySelectorAll("[data-tab]"))e.setAttribute("aria-pressed",String(e===t));for(let e of document.querySelectorAll("[data-panel]"))e.hidden=e.dataset.panel!==M.tab;M.tab==="make"&&Ft()});y("addPart").addEventListener("click",()=>{M.parts.push({type:"sine",freq:440,amp:.3}),Ot(),Ft()});y("fs").addEventListener("change",Ft);y("duration").addEventListener("input",()=>{y("duration").valueAsNumber>=.05&&ht()});y("duration").addEventListener("change",()=>{let t=kt(y("duration").valueAsNumber||2,.05,10);t!==y("duration").valueAsNumber&&(y("duration").value=t,ht())});for(let t of["span","position"])y(t).addEventListener("input",Hn);for(let t of["specWindow","specSize","logFreq"])y(t).addEventListener("change",Un);y("frame").addEventListener("change",Vn);for(let t of["view","precision","direct"])y(t).addEventListener("change",jn);y("exportFormat").addEventListener("change",()=>{y("coefficients").textContent=ue(),y("copyNote").textContent=""});y("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(ue()),y("copyNote").textContent="Copied."}catch{y("copyNote").textContent="The browser did not allow copying. Select the text below instead."}});function Qn(t){M.parts=t.parts.map(e=>({...e})),M.filterSettings={...t.filter},y("fs").value=String(t.fs),y("duration").value=String(t.duration),y("span").value=String(t.span),y("lesson").textContent=t.lesson,document.querySelector('[data-tab="make"]').click(),Ot(),Wn(),Ft()}y("preset").append(...G.map(t=>new Option(t.name,t.id)));y("preset").addEventListener("change",()=>Qn(G.find(t=>t.id===y("preset").value)));matchMedia("(max-width: 820px)").matches&&(y("sourcePanel").open=!1,y("filterPanel").open=!1);M.parts=G[0].parts.map(t=>({...t}));Qn(G.find(t=>t.id===location.hash.slice(1))??G[0]);y("preset").value=G.find(t=>t.id===location.hash.slice(1))?.id??G[0].id;
+</script>
+</body>
+</html>
