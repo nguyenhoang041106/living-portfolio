@@ -23,4 +23,4 @@ Opened from a computer, the site shows a yellow bar with what is left to do befo
 
 The pages are plain HTML, CSS and JavaScript without a build step or a framework. Each project file adds itself with `site.add({...})`, so a typing mistake in one file leaves out that project and nothing else.
 
-Version 1.0.0
+Version 1.0.1
